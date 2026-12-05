@@ -29,6 +29,8 @@ const sound = vi.hoisted(() => ({
 
 vi.mock("../../src/socket/socket", () => ({ socket: h.socket }));
 
+const view = vi.hoisted(() => ({ selectedContact: null as { _id: string } | null }));
+
 vi.mock("../../src/redux/hooks", () => ({
   useAppSelector: (selector: (state: unknown) => unknown) =>
     selector({
@@ -36,6 +38,8 @@ vi.mock("../../src/redux/hooks", () => ({
         user: { _id: "user-me", name: "Me" },
         token: "token-me",
       },
+      chat: { selectedContact: view.selectedContact },
+      group: { selectedGroup: null },
     }),
 }));
 
@@ -54,6 +58,22 @@ describe("NotificationSoundListener", () => {
     h.socket.off.mockClear();
     sound.playNotificationSound.mockClear();
     sound.stopNotificationSound.mockClear();
+    view.selectedContact = null;
+    window.history.replaceState(null, "", "/");
+  });
+
+  it("stays quiet for the conversation that is open on screen", () => {
+    view.selectedContact = { _id: "user-other" };
+    window.history.replaceState(null, "", "/chat");
+    render(<NotificationSoundListener />);
+
+    act(() => {
+      emit("receive_message", { _id: "m1", senderId: "user-other" });
+      emit("receive_message", { _id: "m2", senderId: "user-third" });
+    });
+
+    expect(sound.playNotificationSound).toHaveBeenCalledTimes(1);
+    expect(sound.playNotificationSound).toHaveBeenCalledWith("msg:m2");
   });
 
   it("plays for direct and group messages from other users", () => {

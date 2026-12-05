@@ -3,6 +3,7 @@
 
 import { Schema, model } from 'mongoose';
 import { EventDocument } from '../interfaces/IEvent';
+import { EVENT_STATUS, EVENT_STATUSES } from '../constants/eventStatus';
 
 const ticketSchema = new Schema(
   {
@@ -30,9 +31,11 @@ const eventSchema = new Schema<EventDocument>(
     eventVisibility: { type: String, enum: ['Public', 'Private'], default: 'Public' },
     eventStatus: {
       type: String,
-      enum: ["pending", "approve", "cancelled", "completed"],
-      default: "pending"
+      enum: EVENT_STATUSES,
+      default: EVENT_STATUS.PENDING,
     },
+    rejectionReason: { type: String, trim: true, maxlength: 500 },
+    reviewedAt: { type: Date },
     venueName: { type: String, required: true, trim: true, maxlength: 200 },
     venueAddress: { type: String, trim: true, maxlength: 300 },
     city: { type: String, required: true, trim: true, maxlength: 100 },
@@ -55,5 +58,6 @@ const eventSchema = new Schema<EventDocument>(
 eventSchema.index({ eventStatus: 1, startDate: 1 });
 eventSchema.index({ user_id: 1, createdAt: -1 });
 eventSchema.index({ city: 1, startDate: 1 });
+eventSchema.index({ eventStatus: 1, endingDate: 1 });
 
 export const EventModel = model<EventDocument>('Event', eventSchema);

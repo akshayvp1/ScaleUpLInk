@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { motion } from "framer-motion";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { AlertCircle, CheckCircle2, ShieldCheck } from "lucide-react";
 import { toast } from "react-hot-toast";
 
@@ -12,6 +12,8 @@ import { AuthHeader } from "../../auth/AuthHeader";
 import { FormField } from "../../auth/FormField";
 import { PasswordInput } from "../../auth/PasswordInput";
 import AdminAuthService from "../../../services/admin/adminAuthService";
+import { getErrorMessage } from "../../../lib/apiError";
+import { ADMIN_HOME } from "../../../routes/adminRoutes";
 
 export default function LoginPage() {
   const [email, setEmail] = useState("");
@@ -37,7 +39,7 @@ export default function LoginPage() {
     if (!email.trim()) {
       valid = false;
     } else if (!validateEmail(email)) {
-      setEmailError("Please enter a valid email address ending with .com");
+      setEmailError("Please enter a valid email address");
       valid = false;
     }
 
@@ -49,8 +51,7 @@ export default function LoginPage() {
   };
 
   const validateEmail = (email: string): boolean => {
-    const regex = /^[^\s@]+@[^\s@]+\.[c][o][m]$/;
-    return regex.test(email);
+    return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email.trim());
   };
 
   const handleSubmit = async () => {
@@ -62,19 +63,15 @@ export default function LoginPage() {
     setSuccessMessage("");
 
     try {
-      await AdminAuthService.signIn(email, password);
+      await AdminAuthService.signIn(email.trim(), password);
 
       toast.success("Your login was successful!", {
         duration: 3000,
         position: "top-right",
       });
-      navigate("/dashboard/admin-dashboard/home");
+      navigate(ADMIN_HOME, { replace: true });
     } catch (error) {
-      console.error("Login error:", error);
-      toast.error("Login failed. Please try again.", {
-        duration: 3000,
-        position: "top-right",
-      });
+      setErrorMessage(getErrorMessage(error, "Incorrect email or password."));
     } finally {
       setIsLoading(false);
     }
@@ -175,6 +172,11 @@ export default function LoginPage() {
 
         <p className="text-muted-foreground text-center text-xs">
           Authorized personnel only. Activity is monitored.
+        </p>
+        <p className="text-center text-xs">
+          <Link to="/signin" className="text-muted-foreground hover:text-foreground hover:underline">
+            ← Member sign in
+          </Link>
         </p>
       </motion.div>
     </AuthLayout>

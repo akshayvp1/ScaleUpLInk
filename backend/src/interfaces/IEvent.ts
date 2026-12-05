@@ -1,4 +1,5 @@
 import { Document, Types } from 'mongoose';
+import { EventStatus } from '../constants/eventStatus';
 
 export interface Ticket {
   type: string;
@@ -13,7 +14,9 @@ export interface EventDocument extends Document {
   eventTitle: string;
   eventDescription: string;
   eventType: 'Conference' | 'Concert' | 'Workshop' | 'Exhibition' | 'Meetup' | 'Party';
-  eventStatus: 'pending' | 'approve' | 'cancelled' | 'completed';
+  eventStatus: EventStatus;
+  rejectionReason?: string;
+  reviewedAt?: Date;
   startDate: Date;
   startTime: string;
   endingDate: Date;
@@ -52,6 +55,10 @@ export interface ICreateEventDTO {
 export interface RawEventProps {
   id: string;
   user_id?: string;
+  userName?: string;
+  userImage?: string;
+  status?: EventStatus;
+  rejectionReason?: string;
   title: string;
   description: string;
   type: string;

@@ -124,7 +124,7 @@ export default function ProfessionalInterestsSelectionPage() {
       setLoading(true);
       await authService.addInterests(data);
       toast.success("Interests saved successfully!");
-      navigate("/mainpage/dashboard");
+      navigate("/home");
     } catch (error) {
       console.error("Error saving interests:", error);
       toast.error(

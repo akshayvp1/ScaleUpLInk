@@ -33,6 +33,8 @@ interface AppShellProps {
   loggingOut?: boolean;
   profilePath?: string;
   topBarRight?: ReactNode;
+  /** Rendered above the page content (e.g. an admin announcement). */
+  banner?: ReactNode;
   children?: ReactNode;
 }
 
@@ -45,6 +47,7 @@ export function AppShell({
   loggingOut = false,
   profilePath,
   topBarRight,
+  banner,
   children,
 }: AppShellProps) {
   const location = useLocation();
@@ -204,6 +207,7 @@ export function AppShell({
               isHomeRoute && "py-4 sm:py-5"
             )}
           >
+            {banner}
             <Outlet />
             {children}
           </div>

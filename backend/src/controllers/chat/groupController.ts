@@ -1,4 +1,5 @@
 import { injectable, inject } from "tsyringe";
+import { parseMessagePage } from "../../utils/messagePage";
 import { Request, Response } from "express";
 import { Server } from "socket.io";
 import GroupService from "../../services/chat/groupService";
@@ -83,7 +84,8 @@ class GroupController implements IGroupController {
     try {
       const userId = getUserId(req);
       const groupId = req.params["groupId"] as string;
-      const messages = await this.groupService.getGroupMessages(groupId, userId);
+      const page = parseMessagePage(req);
+      const messages = await this.groupService.getGroupMessages(groupId, userId, page);
 
       const formattedMessages = messages.map((msg) => {
         const raw = msg.toObject() as Record<string, unknown> & {
@@ -108,6 +110,7 @@ class GroupController implements IGroupController {
       res.status(200).json({
         success: true,
         data: formattedMessages,
+        hasMore: messages.length === page.limit,
       });
     } catch (error) {
       sendError(res, error, "Failed to fetch group messages");

@@ -32,6 +32,8 @@ import { useAppSelector } from '../../redux/hooks';
 interface EventProps {
   id?: string;
   user_id?: string;
+  status?: 'pending' | 'approve' | 'rejected' | 'cancelled' | 'completed';
+  rejectionReason?: string;
   eventTitle: string;
   userName: string;
   userImage: string;
@@ -63,6 +65,31 @@ interface EventModalProps {
   currentUserId?: string | null;
 }
 
+/** End of the event: ending date + ending time when given, otherwise end of that day. */
+const getEventEnd = (event: EventProps): Date => {
+  const end = new Date(event.endingDate ?? event.startDate);
+  const match = /^(\d{1,2}):(\d{2})/.exec(event.endingTime ?? '');
+  if (match) end.setHours(Number(match[1]), Number(match[2]), 0, 0);
+  else end.setHours(23, 59, 59, 999);
+  return end;
+};
+
+/** Explains why tickets can't be booked, or null when booking is open. */
+const getBookingBlockedReason = (event: EventProps): string | null => {
+  switch (event.status) {
+    case 'pending':
+      return 'This event is waiting for admin approval. Tickets open once it is approved.';
+    case 'rejected':
+      return 'This event was not approved, so tickets are not available.';
+    case 'cancelled':
+      return 'This event has been cancelled.';
+    case 'completed':
+      return 'This event has already ended.';
+    default:
+      return getEventEnd(event).getTime() < Date.now() ? 'This event has already ended.' : null;
+  }
+};
+
 const EventModal: React.FC<EventModalProps> = ({ event, isOpen, onClose, currentUserId = null }) => {
   const [activeTab, setActiveTab] = useState<'details' | 'seats'>('details');
   const [isLiked, setIsLiked] = useState(false);
@@ -76,6 +103,7 @@ const EventModal: React.FC<EventModalProps> = ({ event, isOpen, onClose, current
     (state) => state.auth.user?._id ?? state.auth.user?.id ?? null
   );
   const viewerId = currentUserId ?? reduxUserId;
+  const bookingBlockedReason = event ? getBookingBlockedReason(event) : null;
 
   React.useEffect(() => {
     if (event) {
@@ -88,7 +116,7 @@ const EventModal: React.FC<EventModalProps> = ({ event, isOpen, onClose, current
   // for every event card the user glances at. While the tab is open, re-poll
   // so seats released by other shoppers (or expired holds) become available.
   React.useEffect(() => {
-    if (!event?.id || activeTab !== 'seats') return;
+    if (!event?.id || activeTab !== 'seats' || bookingBlockedReason) return;
 
     let cancelled = false;
 
@@ -114,7 +142,7 @@ const EventModal: React.FC<EventModalProps> = ({ event, isOpen, onClose, current
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [event?.id, activeTab]);
+  }, [event?.id, activeTab, bookingBlockedReason]);
 
   if (!event) return null;
 
@@ -139,7 +167,7 @@ const EventModal: React.FC<EventModalProps> = ({ event, isOpen, onClose, current
       navigator
         .share({
           title: event.eventTitle,
-          text: `Check out ${event.eventTitle} on Melete`,
+          text: `Check out ${event.eventTitle} on ScaleUp Link`,
           url: eventLink,
         })
         .catch(() => {
@@ -331,7 +359,7 @@ const EventModal: React.FC<EventModalProps> = ({ event, isOpen, onClose, current
                 }`}
                 onClick={() => setActiveTab('seats')}
               >
-                Select Seats
+                {bookingBlockedReason ? 'Tickets' : 'Select Seats'}
               </button>
             </div>
           </div>
@@ -564,6 +592,14 @@ const EventModal: React.FC<EventModalProps> = ({ event, isOpen, onClose, current
                     )}
                   </div>
                 </div>
+              </div>
+            ) : bookingBlockedReason ? (
+              <div className="rounded-xl border border-dashed border-border bg-muted/30 p-8 text-center text-sm text-muted-foreground">
+                <p className="font-medium text-foreground">Booking unavailable</p>
+                <p className="mt-1">{bookingBlockedReason}</p>
+                {event.status === 'rejected' && event.rejectionReason && (
+                  <p className="mt-3 text-destructive">Reason: {event.rejectionReason}</p>
+                )}
               </div>
             ) : isLoadingSeats ? (
               <div className="flex items-center justify-center h-full py-16 text-sm text-muted-foreground">

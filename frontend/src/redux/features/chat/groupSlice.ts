@@ -27,7 +27,15 @@ const groupSlice = createSlice({
       state.groupMessages = action.payload;
     },
     addGroupMessage: (state, action: PayloadAction<GroupMessage>) => {
+      if (state.groupMessages.some((m) => m._id === action.payload._id)) return;
       state.groupMessages.push(action.payload);
+    },
+    prependGroupMessages: (state, action: PayloadAction<GroupMessage[]>) => {
+      const known = new Set(state.groupMessages.map((m) => m._id));
+      state.groupMessages = [...action.payload.filter((m) => !known.has(m._id)), ...state.groupMessages];
+    },
+    removeGroupMessage: (state, action: PayloadAction<string>) => {
+      state.groupMessages = state.groupMessages.filter((m) => m.tempId !== action.payload && m._id !== action.payload);
     },
     replaceGroupMessage: (state, action: PayloadAction<GroupMessage>) => {
       const index = state.groupMessages.findIndex(
@@ -36,7 +44,7 @@ const groupSlice = createSlice({
       if (index !== -1) state.groupMessages[index] = action.payload;
     },
     markGroupMessageError: (state, action: PayloadAction<string>) => {
-      const index = state.groupMessages.findIndex((m) => m.tempId === action.payload);
+      const index = state.groupMessages.findIndex((m) => m.tempId === action.payload && m.status === "sending");
       if (index !== -1) state.groupMessages[index] = { ...state.groupMessages[index], status: "error" };
     },
     markGroupMessagesSeen: (
@@ -89,6 +97,8 @@ export const {
   setSelectedGroup,
   setGroupMessages,
   addGroupMessage,
+  prependGroupMessages,
+  removeGroupMessage,
   replaceGroupMessage,
   markGroupMessageError,
   markGroupMessagesSeen,

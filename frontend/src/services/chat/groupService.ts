@@ -44,10 +44,10 @@ const groupService = {
     }
   },
 
-  async getGroupMessages(groupId: string): Promise<ServiceResponse<GroupMessage[]>> {
+  async getGroupMessages(groupId: string, before?: string, signal?: AbortSignal): Promise<ServiceResponse<GroupMessage[]> & { hasMore?: boolean }> {
     try {
-      const res = await api.group.get(`/${groupId}/messages`);
-      return { success: true, data: res.data.data };
+      const res = await api.group.get(`/${groupId}/messages`, { params: before ? { before } : undefined, signal });
+      return { success: true, data: res.data.data, hasMore: Boolean(res.data.hasMore) };
     } catch (error) {
       return { success: false, message: getErrorMessage(error, "Failed to fetch group messages") };
     }

@@ -30,18 +30,23 @@ class ChatRepository implements IChatRepository {
     });
   }
 
+  /** Newest `limit` messages (before `before`, if given), returned oldest first. */
   async getMessages(
     userA: string,
-    userB: string
+    userB: string,
+    page: { before?: Date; limit: number } = { limit: 50 }
   ): Promise<IMessage[]> {
-    return await this.messageModel
+    const rows = await this.messageModel
       .find({
         $or: [
           { senderId: userA, receiverId: userB },
           { senderId: userB, receiverId: userA },
         ],
+        ...(page.before ? { createdAt: { $lt: page.before } } : {}),
       })
-      .sort({ createdAt: 1 });
+      .sort({ createdAt: -1 })
+      .limit(page.limit);
+    return rows.reverse();
   }
 
   async markSeen(messageIds: string[], userId: string): Promise<string[]> {
@@ -70,7 +75,7 @@ class ChatRepository implements IChatRepository {
   async getUsers(currentUserId: string): Promise<IUser[]> {
     return await this.userModel
       .find({ _id: { $ne: currentUserId } })
-      .select("_id name role profileImage profession");
+      .select("_id name username role profileImage profession");
   }
 
   async getUsersByIds(ids: string[]): Promise<IUser[]> {
@@ -78,7 +83,7 @@ class ChatRepository implements IChatRepository {
 
     return await this.userModel
       .find({ _id: { $in: ids }, isActive: true })
-      .select("_id name role profileImage profession");
+      .select("_id name username role profileImage profession");
   }
 
   async getUnreadCountsBySender(receiverId: string): Promise<Record<string, number>> {

@@ -1,17 +1,21 @@
-// interface/IPostRepository.ts
+import { Types } from "mongoose";
 import { IPost } from "../../../interfaces/IPost";
-import { IUser } from "../../../interfaces/IUser";
+import { CreatePostInput, FeedPostRow } from "../../../interfaces/IFeed";
+import type { FeedQueryOptions } from "../postRepository";
 
 export interface PostSharePreview {
-    postContent: string;
-    postMedia?: string;
-    postAuthorName?: string;
+  postContent: string;
+  postMedia?: string;
+  postAuthorName?: string;
 }
 
 export interface IPostRepository {
-    addPost(post: any, user: IUser): Promise<IPost>;
-    getPost(user: IUser): Promise<IPost[]>
-    getUsersPosts(user: IUser): Promise<IPost[]>
-    findOwnerId(postId: string): Promise<string | null>;
-    getSharePreview(postId: string): Promise<PostSharePreview | null>;
+  create(userId: string, input: CreatePostInput): Promise<IPost>;
+  findFeed(options: FeedQueryOptions): Promise<FeedPostRow[]>;
+  findFeedRowById(postId: string): Promise<FeedPostRow | null>;
+  getSavedPostIds(userId: string): Promise<Types.ObjectId[]>;
+  toggleSavePost(userId: string, postId: string): Promise<{ saved: boolean; savedPost: string[] }>;
+  deleteWithRelations(postId: string): Promise<boolean>;
+  findOwnerId(postId: string): Promise<string | null>;
+  getSharePreview(postId: string): Promise<PostSharePreview | null>;
 }

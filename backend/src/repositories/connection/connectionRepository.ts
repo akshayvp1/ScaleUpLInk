@@ -2,146 +2,114 @@ import { injectable } from "tsyringe";
 import { Types } from "mongoose";
 
 import ConnectionModel from "../../models/connectionModel";
-import {
-  IConnection,
-  ConnectionStatus,
-} from "../../interfaces/IConnection";
-
+import UserModel from "../../models/userModel";
+import { IConnection, ConnectionStatus } from "../../interfaces/IConnection";
 import { IConnectionRepository } from "./interface/IConnectionRepository";
 
-@injectable()
-class ConnectionRepository
-  implements IConnectionRepository
-{
-  async findBetween(
-    userA: string,
-    userB: string
-  ): Promise<IConnection | null> {
-    const a = new Types.ObjectId(userA);
-    const b = new Types.ObjectId(userB);
+const USER_SUMMARY_FIELDS = "name username profileImage profession role";
 
-    return await ConnectionModel.findOne({
-      $or: [
-        {
-          requester: a,
-          recipient: b,
-        },
-        {
-          requester: b,
-          recipient: a,
-        },
-      ],
-    });
+/** Matches the single connection document between two users, in either direction. */
+const betweenFilter = (userA: string, userB: string) => {
+  const a = new Types.ObjectId(userA);
+  const b = new Types.ObjectId(userB);
+  return {
+    $or: [
+      { requester: a, recipient: b },
+      { requester: b, recipient: a },
+    ],
+  };
+};
+
+const involvingFilter = (userId: string) => {
+  const id = new Types.ObjectId(userId);
+  return { $or: [{ requester: id }, { recipient: id }] };
+};
+
+@injectable()
+class ConnectionRepository implements IConnectionRepository {
+  async findBetween(userA: string, userB: string): Promise<IConnection | null> {
+    return ConnectionModel.findOne(betweenFilter(userA, userB));
   }
 
-  async create(
-    requesterId: string,
-    recipientId: string
-  ): Promise<IConnection> {
-    const connection = new ConnectionModel({
+  async create(requesterId: string, recipientId: string): Promise<IConnection> {
+    return ConnectionModel.create({
       requester: new Types.ObjectId(requesterId),
       recipient: new Types.ObjectId(recipientId),
       status: "pending",
     });
-
-    return await connection.save();
   }
 
-  async findById(
-    connectionId: string
-  ): Promise<IConnection | null> {
-    return await ConnectionModel.findById(
-      connectionId
+  async findById(connectionId: string): Promise<IConnection | null> {
+    return ConnectionModel.findById(connectionId);
+  }
+
+  async updateStatus(connectionId: string, status: ConnectionStatus): Promise<IConnection | null> {
+    return ConnectionModel.findByIdAndUpdate(connectionId, { status }, { new: true });
+  }
+
+  async deleteById(connectionId: string): Promise<void> {
+    await ConnectionModel.findByIdAndDelete(connectionId);
+  }
+
+  async deleteBetween(userA: string, userB: string): Promise<void> {
+    await ConnectionModel.deleteOne(betweenFilter(userA, userB));
+  }
+
+  async getPendingForUser(userId: string): Promise<IConnection[]> {
+    return ConnectionModel.find({ recipient: new Types.ObjectId(userId), status: "pending" })
+      .populate("requester", USER_SUMMARY_FIELDS)
+      .sort({ createdAt: -1 });
+  }
+
+  async getAcceptedConnections(userId: string): Promise<IConnection[]> {
+    return ConnectionModel.find({ status: "accepted", ...involvingFilter(userId) })
+      .populate("requester", USER_SUMMARY_FIELDS)
+      .populate("recipient", USER_SUMMARY_FIELDS)
+      .sort({ createdAt: -1 });
+  }
+
+  async getConnectedUserIds(userId: string): Promise<string[]> {
+    const rows = await ConnectionModel.find({ status: "accepted", ...involvingFilter(userId) })
+      .select("requester recipient")
+      .lean();
+
+    return rows.map((row) =>
+      row.requester.toString() === userId ? row.recipient.toString() : row.requester.toString()
     );
   }
 
-  async updateStatus(
-    connectionId: string,
-    status: ConnectionStatus
-  ): Promise<IConnection | null> {
-    return await ConnectionModel.findByIdAndUpdate(
-      connectionId,
-      {
-        status,
-      },
-      {
-        new: true,
-      }
-    );
-  }
-
-  async deleteById(
-    connectionId: string
-  ): Promise<void> {
-    await ConnectionModel.findByIdAndDelete(
-      connectionId
-    );
-  }
-
-  async deleteBetween(
-    userA: string,
-    userB: string
-  ): Promise<void> {
-    const a = new Types.ObjectId(userA);
-    const b = new Types.ObjectId(userB);
-
-    await ConnectionModel.deleteOne({
+  async findAllBetween(userId: string, otherUserIds: string[]): Promise<IConnection[]> {
+    if (!otherUserIds.length) return [];
+    const id = new Types.ObjectId(userId);
+    const others = otherUserIds.map((other) => new Types.ObjectId(other));
+    return ConnectionModel.find({
       $or: [
-        {
-          requester: a,
-          recipient: b,
-        },
-        {
-          requester: b,
-          recipient: a,
-        },
+        { requester: id, recipient: { $in: others } },
+        { recipient: id, requester: { $in: others } },
       ],
     });
   }
 
-  async getPendingForUser(
-    userId: string
-  ): Promise<IConnection[]> {
-    return await ConnectionModel.find({
-      recipient: new Types.ObjectId(userId),
-      status: "pending",
-    })
-      .populate(
-        "requester",
-        "name profileImage profession"
-      )
-      .sort({
-        createdAt: -1,
-      });
-  }
-
-  async getAcceptedConnections(
-    userId: string
-  ): Promise<IConnection[]> {
+  async countInvestorConnections(userId: string): Promise<number> {
+    // Accepted connections in either direction + requests this user sent.
+    // Incoming pending requests don't count until they are accepted.
     const id = new Types.ObjectId(userId);
-
-    return await ConnectionModel.find({
-      status: "accepted",
+    const rows = await ConnectionModel.find({
       $or: [
-        {
-          requester: id,
-        },
-        {
-          recipient: id,
-        },
+        { status: "accepted", requester: id },
+        { status: "accepted", recipient: id },
+        { status: "pending", requester: id },
       ],
     })
-      .populate(
-        "requester",
-        "name profileImage profession"
-      )
-      .populate(
-        "recipient",
-        "name profileImage profession"
-      )
-      .sort({
-        createdAt: -1,
-      });
+      .select("requester recipient")
+      .lean();
+
+    const otherIds = rows.map((row) =>
+      row.requester.toString() === userId ? row.recipient : row.requester
+    );
+    if (!otherIds.length) return 0;
+
+    return UserModel.countDocuments({ _id: { $in: otherIds }, role: "investor" });
   }
 }
 

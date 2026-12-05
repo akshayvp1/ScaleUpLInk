@@ -120,6 +120,18 @@ class FakeSocket {
 
   disconnect() {}
 
+  /** Mirrors socket.io's `socket.to(room)`: everyone in the room except this socket. */
+  peers: Map<string, FakeSocket> | null = null;
+  to(room: string) {
+    return {
+      emit: (event: string, payload?: unknown) => {
+        this.peers?.forEach((socket) => {
+          if (socket !== this && socket.joined.has(room)) socket.emit(event, payload);
+        });
+      },
+    };
+  }
+
   async trigger(event: string, payload?: unknown) {
     for (const handler of this.handlers.get(event) ?? []) {
       await handler(payload);
@@ -162,6 +174,7 @@ function createIo() {
     sockets,
     connect: async (socket: FakeSocket) => {
       sockets.set(socket.id, socket);
+      socket.peers = sockets;
       if (!connectionHandler) throw new Error("Connection handler not set");
       await connectionHandler(socket);
     },

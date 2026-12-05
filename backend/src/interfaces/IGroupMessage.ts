@@ -10,6 +10,7 @@ export interface IGroupMessage extends Document, ChatEventPreview {
   fileName?: string;
   fileSize?: number;
   mimeType?: string;
+  duration?: number;
   postId?: string;
   postContent?: string;
   postMedia?: string;

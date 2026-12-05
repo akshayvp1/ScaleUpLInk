@@ -12,8 +12,8 @@ const PostSchema = new Schema<IPost, PostModel, IPostMethods>({
   },
   content: {
     type: String,
-    required: true,
     trim: true,
+    default: '',
     maxlength: 5000
   },
   media: [{
@@ -25,6 +25,17 @@ const PostSchema = new Schema<IPost, PostModel, IPostMethods>({
       message: 'Media must be a valid URL'
     }
   }],
+  mediaType: {
+    type: String,
+    enum: ['image', 'video', 'none'],
+    default: 'none'
+  },
+  // Admin moderation: hidden posts are removed from every feed.
+  status: {
+    type: String,
+    enum: ['active', 'hidden'],
+    default: 'active'
+  },
   totalShare: { type: Number, default: 0, min: 0 },
   totalLikes: { type: Number, default: 0, min: 0 },
   totalComments: { type: Number, default: 0, min: 0 },
@@ -41,7 +52,15 @@ const PostSchema = new Schema<IPost, PostModel, IPostMethods>({
   toObject: { virtuals: true }
 });
 
+PostSchema.pre('validate', function (next) {
+  if (!this.content?.trim() && (!this.media || this.media.length === 0)) {
+    this.invalidate('content', 'A post needs text or media');
+  }
+  next();
+});
+
 PostSchema.index({ userid: 1, createdAt: -1 });
+PostSchema.index({ status: 1, createdAt: -1 });
 PostSchema.index({ postTag: 1 });
 PostSchema.index({ engagementScore: -1 });
 

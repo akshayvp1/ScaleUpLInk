@@ -1,48 +1,41 @@
-import React, { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type MouseEvent } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Card } from '../../components/ui/card';
-import { Badge } from '../../components/ui/badge';
-import { Button } from '../../components/ui/button';
-import { Calendar, Clock, MapPin, Plus, Ticket, Users, Heart, Share2, AlertCircle, CalendarX, RefreshCw } from 'lucide-react';
 import { format } from 'date-fns';
-import eventService from '../../services/event/eventService';
-import EventModal from '../../components/basics/EventModal';
+import { AlertCircle, Calendar, CalendarX, Clock, MapPin, Plus, RefreshCw, Share2, Ticket, Users } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { Tabs, TabsList, TabsTrigger, TabsContent } from '../../components/ui/tabs'; // Assuming you have a Tabs component
 
-const TAB_COPY: Record<'upcoming' | 'paid' | 'created' | 'completed', { empty: string }> = {
-  upcoming: { empty: 'No upcoming events yet. Check back soon or create your own.' },
-  paid: { empty: 'No paid events found.' },
-  created: { empty: "You haven't created any events yet." },
-  completed: { empty: 'No completed events to show.' },
-};
+import { Card } from '../ui/card';
+import { Badge } from '../ui/badge';
+import { Button } from '../ui/button';
+import { Tabs, TabsList, TabsTrigger } from '../ui/tabs';
+import { PageHeader } from '../common/PageHeader';
+import { EmptyState } from '../common/EmptyState';
+import EventModal from './EventModal';
+import eventService, { type EventStatus, type RawEventProps } from '../../services/event/eventService';
+import { getErrorMessage } from '../../lib/apiError';
+import { cn } from '../../lib/utils';
 
-// Mirrors the real card's proportions so the grid doesn't jump when data arrives
-const EventCardSkeleton: React.FC = () => (
-  <Card className="h-80 rounded-xl border-0 shadow-md overflow-hidden">
-    <div className="h-full w-full bg-muted animate-pulse relative">
-      <div className="absolute bottom-6 left-4 right-4 space-y-2">
-        <div className="h-5 w-2/3 bg-muted-foreground/20 rounded" />
-        <div className="h-3 w-1/3 bg-muted-foreground/20 rounded" />
-      </div>
-    </div>
-  </Card>
-);
+type EventTab = 'upcoming' | 'tickets' | 'hosting' | 'past';
 
-interface Ticket {
-  type: string;
-  price: number;
-  quantity: number;
-}
+const TABS: Array<{ value: EventTab; label: string; empty: string }> = [
+  { value: 'upcoming', label: 'Upcoming', empty: 'No upcoming events right now. Check back soon or host your own.' },
+  { value: 'tickets', label: 'My tickets', empty: "You haven't booked any events yet." },
+  { value: 'hosting', label: 'Hosting', empty: "You haven't created any events yet." },
+  { value: 'past', label: 'Past', empty: 'No past events to show.' },
+];
+
+type EventType = 'Conference' | 'Concert' | 'Workshop' | 'Exhibition' | 'Meetup' | 'Party';
 
 export interface EventProps {
   id?: string;
   user_id?: string;
+  status?: EventStatus;
+  rejectionReason?: string;
   eventTitle: string;
   userName: string;
   userImage: string;
   eventDescription: string;
-  eventType: 'Conference' | 'Concert' | 'Workshop' | 'Exhibition' | 'Meetup' | 'Party';
+  eventType: EventType;
   startDate: Date;
   startTime: string;
   endingDate: Date;
@@ -51,7 +44,7 @@ export interface EventProps {
   venueName: string;
   venueAddress?: string;
   city: string;
-  tickets: Ticket[];
+  tickets: Array<{ type: string; price: number; quantity: number }>;
   ageRestriction: boolean;
   mainBanner: string;
   promotionalImage?: string;
@@ -60,450 +53,260 @@ export interface EventProps {
   attendees: number;
 }
 
-// Raw shape coming back from the API. Mongoose documents come back with `_id`
-// (and sometimes both `_id` and a virtual `id`), so both are optional here and
-// resolved defensively in formatEvents/handleViewDetails below.
-interface RawEventProps {
-  id?: string;
-  _id?: string;
-  title?: string;
-  eventTitle?: string;
-  name?: string;
-  userName: string;
-  userImage: string;
-  description?: string;
-  eventDescription?: string;
-  type: string;
-  startDate: string;
-  startTime: string;
-  endingDate: string;
-  endingTime: string;
-  eventVisibility: 'Public' | 'Private';
-  venueName: string;
-  venueAddress?: string;
-  city: string;
-  tickets: Ticket[];
-  ageRestriction: boolean;
-  mainBanner: string;
-  promotionalImage?: string;
-  attendees: number;
-  user_id?: string;
-  createdAt?: string;
-  updatedAt?: string;
+/** Maps the API shape to what the cards and the details modal render. */
+export const toEventProps = (event: RawEventProps): EventProps => ({
+  id: event.id,
+  user_id: event.user_id,
+  status: event.status,
+  rejectionReason: event.rejectionReason,
+  userName: event.userName || 'Event host',
+  userImage: event.userImage || '',
+  eventTitle: event.title || 'Untitled event',
+  eventDescription: event.description || '',
+  eventType: event.type as EventType,
+  startDate: new Date(event.startDate),
+  startTime: event.startTime || '',
+  endingDate: new Date(event.endingDate),
+  endingTime: event.endingTime || '',
+  eventVisibility: event.eventVisibility || 'Public',
+  venueName: event.venueName || 'TBA',
+  venueAddress: event.venueAddress,
+  city: event.city || '',
+  tickets: event.tickets || [],
+  ageRestriction: Boolean(event.ageRestriction),
+  mainBanner: event.mainBanner || '',
+  promotionalImage: event.promotionalImage,
+  attendees: event.attendees || 0,
+  createdAt: event.createdAt,
+  updatedAt: event.updatedAt,
+});
+
+const STATUS_BADGE: Record<EventStatus, { label: string; className: string }> = {
+  pending: { label: 'In review', className: 'bg-amber-500 text-white' },
+  approve: { label: 'Live', className: 'bg-emerald-600 text-white' },
+  rejected: { label: 'Rejected', className: 'bg-destructive text-white' },
+  cancelled: { label: 'Cancelled', className: 'bg-muted-foreground text-white' },
+  completed: { label: 'Ended', className: 'bg-slate-700 text-white' },
+};
+
+const loaders: Record<EventTab, () => Promise<RawEventProps[]>> = {
+  upcoming: () => eventService.getEvents('upcoming'),
+  tickets: () => eventService.getPaidEvents(),
+  hosting: () => eventService.getCreatedByUserEvents(),
+  past: () => eventService.getEvents('past'),
+};
+
+function EventCardSkeleton() {
+  return <Card className="h-80 animate-pulse rounded-2xl border-0 bg-muted" />;
 }
 
-// Pulls a usable string id off a raw API record, whichever field it landed in.
-const resolveId = (raw: RawEventProps): string | undefined => {
-  if (raw.id) return raw.id;
-  if (raw._id) return raw._id;
-  return undefined;
-};
-
-// Different endpoints on the backend have returned the title under different
-// keys (eventTitle vs title vs name). Check all of them, and treat empty
-// strings the same as missing, so a stray `title: ""` never shadows the
-// field that actually has the value.
-const firstNonEmpty = (...values: (string | undefined)[]): string => {
-  for (const value of values) {
-    if (value && value.trim().length > 0) return value;
-  }
-  return '';
-};
-
-const resolveTitle = (raw: RawEventProps): string => {
-  return firstNonEmpty(raw.eventTitle, raw.title, raw.name);
-};
-
-const resolveDescription = (raw: RawEventProps): string => {
-  return firstNonEmpty(raw.eventDescription, raw.description);
-};
-
-interface EventCardProps extends EventProps {
-  onViewDetails: (id: string) => void;
+interface EventCardProps {
+  event: EventProps;
+  showStatus: boolean;
+  onOpen: (id: string) => void;
 }
 
-const EventCard: React.FC<EventCardProps> = ({
-  id,
-  eventTitle,
-  eventDescription,
-  eventType,
-  startDate,
-  startTime,
-  venueName,
-  city,
-  tickets,
-  ageRestriction,
-  mainBanner,
-  attendees,
-  onViewDetails,
-}) => {
-  const minTicketPrice = tickets.length > 0 ? Math.min(...tickets.map(t => t.price)) : 0;
-  const [isLiked, setIsLiked] = useState(false);
-  const eventDate = format(startDate, 'EEE, MMM d, yyyy');
-  const dayNumber = format(startDate, 'd');
-  const monthAbbr = format(startDate, 'MMM');
+function EventCard({ event, showStatus, onOpen }: EventCardProps) {
+  const { id, status } = event;
+  const minPrice = event.tickets.length ? Math.min(...event.tickets.map((ticket) => ticket.price)) : 0;
+  const ended = status === 'completed';
+  const badge = status ? STATUS_BADGE[status] : null;
 
-  if (!id && import.meta.env.DEV) {
-    // Loud dev-only warning so a missing id is caught immediately instead of
-    // silently producing a dead "View Details" button.
-    console.warn(`EventCard: "${eventTitle}" has no id — View Details will not open the modal.`);
-  }
+  const share = async (clickEvent: MouseEvent) => {
+    clickEvent.stopPropagation();
+    if (!id) return;
+    try {
+      await navigator.clipboard.writeText(`${window.location.origin}/events?eventId=${encodeURIComponent(id)}`);
+      toast.success('Event link copied');
+    } catch {
+      toast.error("Couldn't copy the link");
+    }
+  };
 
   return (
     <Card
-      className="group relative h-80 cursor-pointer overflow-hidden rounded-2xl border border-border/60 shadow-soft transition-all duration-300 hover:-translate-y-0.5 hover:shadow-float"
-      onClick={() => id && onViewDetails(id)}
+      role="button"
+      tabIndex={0}
+      onClick={() => id && onOpen(id)}
+      onKeyDown={(keyEvent) => keyEvent.key === 'Enter' && id && onOpen(id)}
+      className="group relative h-80 cursor-pointer overflow-hidden rounded-2xl border border-border/60 p-0 shadow-soft transition-all duration-300 hover:-translate-y-0.5 hover:shadow-float focus-visible:ring-2 focus-visible:ring-primary"
     >
-      {/* Background image, subtle zoom on hover only — purely decorative */}
-      <div className="absolute inset-0 w-full h-full">
-        <div
-          className="h-full w-full bg-cover bg-center transition-transform duration-700 ease-in-out group-hover:scale-105"
-          style={{
-            backgroundImage: mainBanner ? `url(${mainBanner})` : "url('/api/placeholder/800/400')",
-          }}
-        />
-        <div className="absolute inset-0 bg-gradient-to-t from-black via-black/50 to-black/10"></div>
-      </div>
-
-      {/* Date badge — always visible, top-left */}
-      <div className="absolute left-4 top-4 z-20 overflow-hidden rounded-xl bg-card shadow-lg ring-1 ring-black/5">
-        <div className="w-14 h-14 flex flex-col items-center justify-center">
-          <span className="text-xs font-medium text-muted-foreground uppercase">{monthAbbr}</span>
-          <span className="text-xl font-bold text-foreground">{dayNumber}</span>
-        </div>
-      </div>
-
-      {/* Type / price / age badges — always visible, top-right */}
-      <div className="absolute top-4 right-4 z-20 flex flex-col items-end gap-2">
-        <Badge variant="secondary" className="font-medium text-xs px-3 py-1 shadow-md bg-card text-foreground">
-          {eventType}
-        </Badge>
-        <Badge variant="outline" className="bg-card text-foreground flex items-center gap-1 text-xs px-3 py-1 shadow-md">
-          <Ticket className="h-3 w-3" />
-          {tickets.length > 0 ? `From ₹${minTicketPrice}` : 'Free Entry'}
-        </Badge>
-        {ageRestriction && (
-          <Badge variant="destructive" className="text-xs px-3 py-1 shadow-md">
-            18+
-          </Badge>
+      <div
+        className={cn(
+          'absolute inset-0 bg-muted bg-cover bg-center transition-transform duration-700 group-hover:scale-105',
+          ended && 'grayscale'
         )}
+        style={event.mainBanner ? { backgroundImage: `url(${event.mainBanner})` } : undefined}
+      />
+      <div className="absolute inset-0 bg-gradient-to-t from-black via-black/50 to-black/10" />
+
+      <div className="absolute left-4 top-4 z-10 flex size-14 flex-col items-center justify-center rounded-xl bg-card shadow-lg">
+        <span className="text-[11px] font-semibold uppercase text-muted-foreground">{format(event.startDate, 'MMM')}</span>
+        <span className="text-xl font-bold leading-none">{format(event.startDate, 'd')}</span>
       </div>
 
-      {/* Persistent identity block — this is what tells the user what the event
-          IS. It never fades or hides; hovering only adds the description and
-          action buttons below it. */}
-      <div className="absolute bottom-0 left-0 right-0 z-20 p-4 pt-10 bg-gradient-to-t from-black via-black/80 to-transparent">
-        <h3 className="text-xl font-bold text-white line-clamp-1 mb-1.5">{eventTitle || 'Untitled Event'}</h3>
+      <div className="absolute right-4 top-4 z-10 flex flex-col items-end gap-1.5">
+        {showStatus && badge && <Badge className={cn('shadow-md', badge.className)}>{badge.label}</Badge>}
+        <Badge variant="secondary" className="bg-card text-foreground shadow-md">
+          {event.eventType}
+        </Badge>
+        <Badge variant="outline" className="gap-1 bg-card text-foreground shadow-md">
+          <Ticket className="size-3" /> {minPrice > 0 ? `From ₹${minPrice}` : 'Free'}
+        </Badge>
+        {event.ageRestriction && <Badge variant="destructive">18+</Badge>}
+      </div>
 
-        <div className="flex flex-wrap items-center text-white/85 text-xs gap-x-3 gap-y-1 mb-3">
-          <div className="flex items-center">
-            <Calendar className="h-3.5 w-3.5 mr-1" />
-            <span>{eventDate}</span>
-          </div>
-          <div className="flex items-center">
-            <Clock className="h-3.5 w-3.5 mr-1" />
-            <span>{startTime}</span>
-          </div>
-          <div className="flex items-center">
-            <MapPin className="h-3.5 w-3.5 mr-1" />
-            <span className="truncate max-w-[120px]">{venueName}, {city}</span>
-          </div>
-          <div className="flex items-center">
-            <Users className="h-3.5 w-3.5 mr-1" />
-            <span>{attendees} attending</span>
-          </div>
+      <div className="absolute inset-x-0 bottom-0 z-10 space-y-2 p-4 text-white">
+        <h3 className="line-clamp-1 text-lg font-bold">{event.eventTitle}</h3>
+        <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-white/85">
+          <span className="flex items-center gap-1">
+            <Calendar className="size-3.5" /> {format(event.startDate, 'EEE, MMM d, yyyy')}
+          </span>
+          {event.startTime && (
+            <span className="flex items-center gap-1">
+              <Clock className="size-3.5" /> {event.startTime}
+            </span>
+          )}
+          <span className="flex min-w-0 items-center gap-1">
+            <MapPin className="size-3.5 shrink-0" />
+            <span className="truncate">{[event.venueName, event.city].filter(Boolean).join(', ')}</span>
+          </span>
+          <span className="flex items-center gap-1">
+            <Users className="size-3.5" /> {event.attendees} attending
+          </span>
         </div>
 
-        {/* Description is always visible on touch/small screens (where hover
-            isn't available) and expands on hover from md upwards. */}
-        <div className="mb-3 max-h-8 overflow-hidden opacity-100 transition-all duration-300 ease-in-out md:mb-0 md:max-h-0 md:opacity-0 md:group-hover:mb-3 md:group-hover:max-h-24 md:group-hover:opacity-100">
-          <p className="text-xs text-white/80 line-clamp-2">{eventDescription}</p>
-        </div>
+        {showStatus && status === 'rejected' && event.rejectionReason && (
+          <p className="line-clamp-2 rounded-lg bg-destructive/80 px-2 py-1 text-xs">Reason: {event.rejectionReason}</p>
+        )}
+        {showStatus && status === 'pending' && (
+          <p className="text-xs text-amber-200">Waiting for admin approval before it goes live.</p>
+        )}
 
-        <div className="flex justify-between items-center gap-2">
-          <div className="flex gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="text-xs px-2.5 h-8 text-foreground bg-card/90 border-none hover:bg-card"
-              onClick={async (e) => {
-                e.stopPropagation();
-                if (!id) {
-                  toast.error('This event cannot be shared yet.');
-                  return;
-                }
-                const link = `${window.location.origin}/events?eventId=${encodeURIComponent(id)}`;
-                try {
-                  await navigator.clipboard.writeText(link);
-                  toast.success('Share link copied to clipboard!');
-                } catch {
-                  toast.error('Could not copy the event link.');
-                }
-              }}
-              aria-label="Share event"
-            >
-              <Share2 className="h-3.5 w-3.5" />
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className={`text-xs px-2.5 h-8 border-none ${isLiked ? 'bg-destructive text-white hover:bg-destructive/90' : 'bg-card/90 text-foreground hover:bg-card'}`}
-              onClick={(e) => {
-                e.stopPropagation();
-                setIsLiked(!isLiked);
-                toast.success(isLiked ? 'Removed from favorites' : 'Added to favorites');
-              }}
-              aria-label="Save event"
-            >
-              <Heart className={`h-3.5 w-3.5 ${isLiked ? 'fill-white' : ''}`} />
-            </Button>
-          </div>
+        <div className="flex items-center justify-between gap-2 pt-1">
           <Button
             type="button"
             size="sm"
-            className="text-xs px-4 h-8 bg-primary hover:bg-primary/90"
-            onClick={(e) => {
-              e.stopPropagation();
-              if (id) onViewDetails(id);
-            }}
-            disabled={!id}
-            title={!id ? 'This event is missing an id from the API response' : undefined}
+            variant="outline"
+            className="h-8 border-none bg-card/90 text-foreground hover:bg-card"
+            onClick={share}
+            aria-label="Copy event link"
+            disabled={status !== 'approve' && status !== 'completed'}
           >
-            View Details
+            <Share2 />
+          </Button>
+          <Button type="button" size="sm" className="h-8 px-4">
+            {ended ? 'View recap' : 'View details'}
           </Button>
         </div>
       </div>
     </Card>
   );
-};
+}
 
-export const EventGallery: React.FC = () => {
+export const EventGallery = () => {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
+  const [activeTab, setActiveTab] = useState<EventTab>('upcoming');
   const [events, setEvents] = useState<EventProps[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [selectedEvent, setSelectedEvent] = useState<EventProps | null>(null);
-  const [isModalOpen, setIsModalOpen] = useState(false);
-  const [activeTab, setActiveTab] = useState<'upcoming' | 'paid' | 'created' | 'completed'>('upcoming');
-  const [refreshKey, setRefreshKey] = useState(0);
 
-  const formatEvents = (rawEvents: RawEventProps[]): EventProps[] => {
-    return rawEvents.map((event: RawEventProps) => ({
-      id: resolveId(event),
-      user_id: event.user_id,
-      userName: event.userName || 'Event Host',
-      userImage: event.userImage || '',
-      eventTitle: resolveTitle(event),
-      eventDescription: resolveDescription(event),
-      eventType: event.type as 'Conference' | 'Concert' | 'Workshop' | 'Exhibition' | 'Meetup' | 'Party',
-      startDate: new Date(event.startDate),
-      startTime: event.startTime || 'N/A',
-      endingDate: new Date(event.endingDate),
-      endingTime: event.endingTime || 'N/A',
-      eventVisibility: event.eventVisibility || 'Public',
-      venueName: event.venueName || 'TBD',
-      venueAddress: event.venueAddress,
-      city: event.city || 'Unknown',
-      tickets: event.tickets || [],
-      ageRestriction: event.ageRestriction || false,
-      mainBanner: event.mainBanner || '',
-      promotionalImage: event.promotionalImage,
-      attendees: event.attendees || 0,
-      createdAt: event.createdAt,
-      updatedAt: event.updatedAt,
-    }));
-  };
+  const load = useCallback(async (tab: EventTab) => {
+    setIsLoading(true);
+    setError(null);
+    try {
+      const raw = await loaders[tab]();
+      setEvents(raw.map(toEventProps));
+    } catch (err) {
+      setEvents([]);
+      setError(getErrorMessage(err, "Couldn't load events."));
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
-    const fetchEvents = async () => {
+    void load(activeTab);
+  }, [activeTab, load]);
+
+  const openEvent = useCallback(
+    async (id: string) => {
+      const cached = events.find((event) => event.id === id) ?? null;
       try {
-        setIsLoading(true);
-        let fetchedEvents: RawEventProps[] = [];
-
-        switch (activeTab) {
-          case 'upcoming':
-            fetchedEvents = await eventService.getAllEvents();
-            break;
-          case 'paid':
-            fetchedEvents = await eventService.getPaidEvents();
-            break;
-          case 'created':
-            fetchedEvents = await eventService.getCreatedByUserEvents();
-            break;
-          case 'completed':
-            fetchedEvents = await eventService.getCompletedEvents();
-            break;
-          default:
-            fetchedEvents = await eventService.getAllEvents();
-        }
-
-        console.log(`Fetched ${activeTab} Events (raw):`, fetchedEvents);
-        const formattedEvents = formatEvents(fetchedEvents);
-        console.log(`Formatted ${activeTab} Events:`, formattedEvents);
-        setEvents(formattedEvents);
+        setSelectedEvent(toEventProps(await eventService.getEventById(id)));
       } catch (err) {
-        setError(`Failed to fetch ${activeTab} events. Please try again later.`);
-        console.error(`Error fetching ${activeTab} events:`, err);
-      } finally {
-        setIsLoading(false);
+        if (cached) setSelectedEvent(cached);
+        else toast.error(getErrorMessage(err, 'This event is no longer available.'));
       }
-    };
-    fetchEvents();
-  }, [activeTab, refreshKey]);
+    },
+    [events]
+  );
 
-  const handleViewDetails = async (id: string) => {
-    if (!id) {
-      toast.error('This event is missing an id and cannot be opened.');
-      return;
-    }
-
-    try {
-      const existingEvent = events.find((e) => e.id === id);
-      let formattedEvent: EventProps | null = existingEvent
-        ? { ...existingEvent }
-        : null;
-
-      try {
-        const eventDetails: RawEventProps = await eventService.getEventById(id);
-        const detailsId = resolveId(eventDetails);
-        const detailsTitle = resolveTitle(eventDetails);
-
-        if (detailsId && detailsTitle) {
-          formattedEvent = {
-            id: detailsId,
-            user_id: eventDetails.user_id,
-            userName: eventDetails.userName || existingEvent?.userName || 'Event Host',
-            userImage: eventDetails.userImage || existingEvent?.userImage || '',
-            eventTitle: detailsTitle,
-            eventDescription: resolveDescription(eventDetails),
-            eventType: eventDetails.type as 'Conference' | 'Concert' | 'Workshop' | 'Exhibition' | 'Meetup' | 'Party',
-            startDate: new Date(eventDetails.startDate),
-            startTime: eventDetails.startTime || 'N/A',
-            endingDate: new Date(eventDetails.endingDate),
-            endingTime: eventDetails.endingTime || 'N/A',
-            eventVisibility: eventDetails.eventVisibility || 'Public',
-            venueName: eventDetails.venueName || 'TBD',
-            venueAddress: eventDetails.venueAddress,
-            city: eventDetails.city || 'Unknown',
-            tickets: eventDetails.tickets || [],
-            ageRestriction: eventDetails.ageRestriction || false,
-            mainBanner: eventDetails.mainBanner || '',
-            promotionalImage: eventDetails.promotionalImage,
-            attendees: eventDetails.attendees || 0,
-            createdAt: eventDetails.createdAt,
-            updatedAt: eventDetails.updatedAt,
-          };
-        }
-      } catch (apiError) {
-        console.warn('getEventById failed, using cached event:', apiError);
-      }
-
-      if (!formattedEvent) {
-        throw new Error('Event not found');
-      }
-
-      setSelectedEvent(formattedEvent);
-      setIsModalOpen(true);
-    } catch (error) {
-      console.error(`Error handling view details for ID ${id}:`, error);
-      toast.error('Failed to load event details. Please try again.');
-    }
-  };
-
+  // Deep links: /events?eventId=...
   const deepLinkEventId = searchParams.get('eventId');
-
   useEffect(() => {
     if (!deepLinkEventId) return;
-
-    handleViewDetails(deepLinkEventId);
-
+    void openEvent(deepLinkEventId);
     const next = new URLSearchParams(searchParams);
     next.delete('eventId');
     setSearchParams(next, { replace: true });
-    // Only react to the deep-link id itself; clearing the query string above
-    // intentionally reruns with a null id and stops.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [deepLinkEventId]);
 
-  const handleCreateEvent = () => {
-    navigate('/event-create');
-  };
-
-  const handleRetry = () => {
-    setError(null);
-    setRefreshKey((key) => key + 1);
-  };
+  const tabCopy = TABS.find((tab) => tab.value === activeTab) ?? TABS[0];
 
   return (
-    <div className="w-full max-w-7xl mx-auto p-4">
-      <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h2 className="text-2xl font-bold tracking-tight text-foreground [font-family:var(--font-display)] sm:text-3xl">Events</h2>
-          <p className="mt-1 text-sm text-muted-foreground">Browse, manage, and track events in one place</p>
-        </div>
-        <Button
-          className="flex items-center gap-2 shadow-sm"
-          onClick={handleCreateEvent}
-        >
-          <Plus className="h-4 w-4" />
-          Create Event
-        </Button>
-      </div>
+    <div className="mx-auto w-full max-w-7xl space-y-6">
+      <PageHeader
+        title="Events"
+        description="Discover meetups, pitch nights and workshops, or host your own."
+        actions={
+          <Button onClick={() => navigate('/event-create')}>
+            <Plus /> Host an event
+          </Button>
+        }
+      />
 
-      <Tabs value={activeTab} onValueChange={(value) => setActiveTab(value as typeof activeTab)} className="w-full">
-        <TabsList className="mb-6 grid h-auto w-full grid-cols-2 gap-1 p-1 sm:grid-cols-4">
-          <TabsTrigger value="upcoming">Upcoming</TabsTrigger>
-          <TabsTrigger value="paid">Paid</TabsTrigger>
-          <TabsTrigger value="created">Created by You</TabsTrigger>
-          <TabsTrigger value="completed">Completed</TabsTrigger>
+      <Tabs value={activeTab} onValueChange={(value) => setActiveTab(value as EventTab)}>
+        <TabsList className="grid h-auto w-full grid-cols-4 sm:w-auto sm:inline-grid">
+          {TABS.map((tab) => (
+            <TabsTrigger key={tab.value} value={tab.value} className="px-2 text-xs sm:px-4 sm:text-sm">
+              {tab.label}
+            </TabsTrigger>
+          ))}
         </TabsList>
-
-        <TabsContent value={activeTab}>
-          {isLoading ? (
-            <div className="grid grid-cols-1 sm:grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-              {Array.from({ length: 6 }).map((_, i) => (
-                <EventCardSkeleton key={i} />
-              ))}
-            </div>
-          ) : error ? (
-            <div className="flex flex-col items-center justify-center rounded-2xl border border-destructive/30 bg-destructive/5 px-6 py-16 text-center">
-              <div className="h-11 w-11 rounded-full bg-destructive/10 flex items-center justify-center mb-3">
-                <AlertCircle className="h-5 w-5 text-destructive" />
-              </div>
-              <p className="text-sm font-medium text-foreground mb-1">Something went wrong</p>
-              <p className="text-sm text-muted-foreground mb-4 max-w-sm">{error}</p>
-              <Button variant="outline" size="sm" onClick={handleRetry}>
-                <RefreshCw className="h-3.5 w-3.5 mr-2" />
-                Try again
-              </Button>
-            </div>
-          ) : events.length === 0 ? (
-            <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-border px-6 py-16 text-center">
-              <div className="h-11 w-11 rounded-full bg-muted flex items-center justify-center mb-3">
-                <CalendarX className="h-5 w-5 text-muted-foreground" />
-              </div>
-              <p className="text-sm font-medium text-foreground mb-1">No events found</p>
-              <p className="text-sm text-muted-foreground max-w-sm">{TAB_COPY[activeTab].empty}</p>
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-              {events.map(event => (
-                <EventCard key={event.id} {...event} onViewDetails={handleViewDetails} />
-              ))}
-            </div>
-          )}
-        </TabsContent>
       </Tabs>
 
-      
-<EventModal
-  event={selectedEvent}
-  isOpen={isModalOpen}
-  onClose={() => setIsModalOpen(false)}
-/>
+      {isLoading ? (
+        <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
+          {Array.from({ length: 6 }).map((_, index) => (
+            <EventCardSkeleton key={index} />
+          ))}
+        </div>
+      ) : error ? (
+        <EmptyState
+          icon={<AlertCircle className="size-6 text-destructive" />}
+          title="Something went wrong"
+          description={error}
+          action={
+            <Button variant="outline" onClick={() => void load(activeTab)}>
+              <RefreshCw /> Try again
+            </Button>
+          }
+        />
+      ) : events.length === 0 ? (
+        <EmptyState icon={<CalendarX className="size-6" />} title="No events found" description={tabCopy.empty} />
+      ) : (
+        <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
+          {events.map((event) => (
+            <EventCard key={event.id} event={event} showStatus={activeTab === 'hosting' || activeTab === 'tickets'} onOpen={openEvent} />
+          ))}
+        </div>
+      )}
+
+      <EventModal event={selectedEvent} isOpen={selectedEvent !== null} onClose={() => setSelectedEvent(null)} />
     </div>
   );
 };

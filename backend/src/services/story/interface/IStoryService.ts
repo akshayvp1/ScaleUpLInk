@@ -1,9 +1,10 @@
-import { IStory } from '../../../interfaces/IStory';
+import { IStory, StoryGroup } from "../../../interfaces/IStory";
 
 export interface IStoryService {
-  addStory(userId: string, media: string, caption?: string, mediaType?: 'image' | 'video'): Promise<IStory> 
-  getUserStories(userId: string): Promise<IStory[]>;
-  getFollowedUsersStories(currentUserId: string): Promise<IStory[]> 
-  addStoryViewers(StoryOwner:string,user:string):Promise<void>
-  getStoryById(storyId: string, userId?: string): Promise<IStory | null>
+  createStory(userId: string, body: unknown): Promise<IStory>;
+  getStoryFeed(viewerId: string): Promise<StoryGroup[]>;
+  getUserStoryGroup(viewerId: string, userId: string): Promise<StoryGroup | null>;
+  markViewed(storyId: string, viewerId: string): Promise<void>;
+  getViewers(storyId: string, requesterId: string): Promise<Array<{ _id: string; name: string; profileImage?: string }>>;
+  deleteStory(storyId: string, requesterId: string): Promise<void>;
 }

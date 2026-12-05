@@ -10,7 +10,7 @@ interface AntiProtectedRouteProps {
 
 const AntiProtectedRoute: React.FC<AntiProtectedRouteProps> = ({
   children,
-  redirectPath = "/mainpage/dashboard",
+  redirectPath = "/home",
 }) => {
   const auth = useSelector((state: RootState) => state.auth);
   const location = useLocation();

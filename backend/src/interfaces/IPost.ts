@@ -15,7 +15,8 @@ export interface IPost extends Document {
   userid: Types.ObjectId;
   content: string;       // maps to caption
   media?: string[];      // maps to mediaUrl
-  mediaType?: string;
+  mediaType?: 'image' | 'video' | 'none';
+  status: 'active' | 'hidden';
   totalShare: number;
   totalLikes: number;
   totalComments: number;

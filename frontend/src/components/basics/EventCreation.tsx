@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { uploadMedia } from '../../lib/media';
 import { useForm, Controller } from 'react-hook-form';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription, CardFooter } from '../ui/card';
 import { Button } from '../ui/button';
@@ -13,6 +14,8 @@ import { format } from 'date-fns';
 import { Switch } from '../ui/switch';
 import eventService from '../../services/event/eventService';
 import toast from 'react-hot-toast';
+import AiWriteButton from '../ai/AiWriteButton';
+import aiService from '../../services/ai/aiService';
 
 interface Ticket {
   id: number;
@@ -61,7 +64,7 @@ const EventForm: React.FC = () => {
   const [isUploadingMainBanner, setIsUploadingMainBanner] = useState(false);
   const [isUploadingPromoImage, setIsUploadingPromoImage] = useState(false);
 
-  const { register, handleSubmit, control, watch, setValue, formState: { errors } } = useForm<EventFormData>({
+  const { register, handleSubmit, control, watch, setValue, getValues, formState: { errors } } = useForm<EventFormData>({
     defaultValues: {
       eventTitle: '',
       eventDescription: '',
@@ -99,24 +102,8 @@ const EventForm: React.FC = () => {
   };
 
   const uploadToCloudinary = async (file: File): Promise<string> => {
-    const formData = new FormData();
-    formData.append('file', file);
-    formData.append('upload_preset', 'ad-upload');
-    formData.append("folder", "scaleuplink/events");
-
-    try {
-      const response = await fetch('https://api.cloudinary.com/v1_1/dedrcfbxf/upload', {
-        method: 'POST',
-        body: formData
-      });
-
-      if (!response.ok) throw new Error('Upload failed');
-      const data = await response.json();
-      return data.secure_url;
-    } catch (error) {
-      console.error('Error uploading to Cloudinary:', error);
-      throw error;
-    }
+    const uploaded = await uploadMedia(file, { folder: 'scaleuplink/events' });
+    return uploaded.url;
   };
 
   const handleFileChange = async (field: 'mainBanner' | 'promotionalImage', file: File | null) => {
@@ -148,7 +135,7 @@ const EventForm: React.FC = () => {
       setTimeout(() => {
         toast.success('Event created successfully!');
       }, 2000);
-      window.location.href = '/mainpage/dashboard/events';
+      window.location.href = '/events';
     } catch (error) {
       console.error("Error creating event:", error);
       toast.error('Failed to create event. Please try again.');
@@ -159,7 +146,7 @@ const EventForm: React.FC = () => {
 
   const handleCancel = () => {
     if (window.confirm("Are you sure you want to cancel? All changes will be lost.")) {
-      window.location.href = '/mainpage/dashboard/events';
+      window.location.href = '/events';
     }
   };
 
@@ -348,7 +335,23 @@ const EventForm: React.FC = () => {
                 </div>
 
                 <div className="space-y-1.5">
-                  <Label htmlFor="eventDescription">Description</Label>
+                  <div className="flex items-center justify-between gap-2">
+                    <Label htmlFor="eventDescription">Description</Label>
+                    <AiWriteButton
+                      feature="eventWriter"
+                      title="Write the event description"
+                      description="Uses your title, type and city. Add notes for anything specific."
+                      promptLabel="Notes (optional)"
+                      promptPlaceholder="e.g. Speakers from top VCs, networking dinner after the talks"
+                      requirePrompt={false}
+                      generate={({ prompt }) => {
+                        const values = getValues();
+                        if (!values.eventTitle?.trim()) return Promise.reject(new Error('Add an event title first.'));
+                        return aiService.writeEventDescription({ title: values.eventTitle, type: values.eventType, city: values.city, notes: prompt });
+                      }}
+                      onApply={(text) => setValue('eventDescription', text, { shouldValidate: true, shouldDirty: true })}
+                    />
+                  </div>
                   <Textarea
                     id="eventDescription"
                     {...register('eventDescription', {

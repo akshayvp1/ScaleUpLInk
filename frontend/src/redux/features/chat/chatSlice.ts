@@ -42,7 +42,19 @@ const chatSlice = createSlice({
     },
 
     addMessage: (state, action: PayloadAction<ChatMessage>) => {
+      // Ignore duplicates (e.g. the same message from two socket events).
+      if (state.messages.some((msg) => msg._id === action.payload._id)) return;
       state.messages.push(action.payload);
+    },
+
+    /** Older history loaded with "load earlier"; keeps order and drops duplicates. */
+    prependMessages: (state, action: PayloadAction<ChatMessage[]>) => {
+      const known = new Set(state.messages.map((msg) => msg._id));
+      state.messages = [...action.payload.filter((msg) => !known.has(msg._id)), ...state.messages];
+    },
+
+    removeMessage: (state, action: PayloadAction<string>) => {
+      state.messages = state.messages.filter((msg) => msg.tempId !== action.payload && msg._id !== action.payload);
     },
 
     // was: updateMessage — replaces optimistic message once server confirms
@@ -58,7 +70,7 @@ const chatSlice = createSlice({
     // NEW — marks a message as failed so UI can show "Failed" label
     markMessageError: (state, action: PayloadAction<string>) => {
       const index = state.messages.findIndex(
-        (msg) => msg.tempId === action.payload
+        (msg) => msg.tempId === action.payload && msg.status === "sending"
       );
       if (index !== -1) {
         state.messages[index] = {
@@ -109,6 +121,8 @@ export const {
   setSelectedContact,
   setMessages,
   addMessage,
+  prependMessages,
+  removeMessage,
   replaceMessage,
   markMessageError,
   markMessagesSeen,

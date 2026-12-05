@@ -73,7 +73,7 @@ class UserRepository implements IUserRepository {
     try {
       const user = await this.model
         .findById(id)
-        .select("-password");
+        .select("-password -otp -otpExpiresAt");
 
       return user as unknown as IUser | null;
     } catch (error) {

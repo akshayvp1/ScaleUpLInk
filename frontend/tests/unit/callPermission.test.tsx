@@ -30,7 +30,11 @@ const h = vi.hoisted(() => {
   return { handlers, socket };
 });
 
-vi.mock("../../src/socket/socket", () => ({ socket: h.socket }));
+vi.mock("../../src/socket/socket", () => ({ socket: h.socket, connectSocket: vi.fn(), disconnectSocket: vi.fn() }));
+// CallProvider asks the backend for TURN servers; tests use the STUN defaults.
+vi.mock("../../src/utils/axiosInterceptor", () => ({
+  api: { shared: { get: vi.fn(() => Promise.reject(new Error("offline"))) } },
+}));
 
 vi.mock("../../src/redux/hooks", () => ({
   useAppSelector: (selector: (state: unknown) => unknown) =>

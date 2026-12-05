@@ -1,177 +1,154 @@
-import React, { useState, useEffect, useMemo } from 'react';
-import { toast } from 'react-hot-toast';
-import { X, Search, Check } from 'lucide-react';
-import authService from '../../services/user/authService';
-import postService from '../../services/post/postService';
-import { IUser } from '../../types/auth/auth.types';
+import { useEffect, useMemo, useState } from "react";
+import { Check, Loader2, Search, Users } from "lucide-react";
+import { toast } from "react-hot-toast";
+
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../ui/dialog";
+import { Button } from "../ui/button";
+import { Input } from "../ui/input";
+import { UserAvatar } from "../common/UserAvatar";
+import { EmptyState } from "../common/EmptyState";
+import postService, { ConnectionUser } from "../../services/post/postService";
+import { useCurrentUser } from "../../hooks/useCurrentUser";
+import { getErrorMessage } from "../../lib/apiError";
+import { cn } from "../../lib/utils";
 
 interface ShareModalProps {
   isOpen: boolean;
   onClose: () => void;
   postId: string | null;
-  followerIds: string[];
-  followingIds: string[];
+  /** @deprecated Recipients now come from your connections. Kept for older callers. */
+  followerIds?: string[];
+  /** @deprecated Recipients now come from your connections. Kept for older callers. */
+  followingIds?: string[];
 }
 
-const getUserId = (user: Partial<IUser> | null | undefined): string | undefined =>
-  user?._id ?? user?.id;
-
-const ShareModal: React.FC<ShareModalProps> = ({ isOpen, onClose, postId, followerIds, followingIds }) => {
-  const [users, setUsers] = useState<IUser[]>([]);
-  const [isLoading, setIsLoading] = useState(false);
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
-  const [searchTerm, setSearchTerm] = useState('');
-  const [isSending, setIsSending] = useState(false);
-
-  // Your full network to share with: followers + following, deduplicated.
-  const targetIds = useMemo(
-    () => Array.from(new Set([...(followerIds || []), ...(followingIds || [])])),
-    [followerIds, followingIds]
-  );
-  const targetIdsKey = targetIds.join(',');
+/** Sends a post to selected connections (as a chat message + notification). */
+const ShareModal = ({ isOpen, onClose, postId }: ShareModalProps) => {
+  const currentUser = useCurrentUser();
+  const [people, setPeople] = useState<ConnectionUser[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [search, setSearch] = useState("");
+  const [sending, setSending] = useState(false);
 
   useEffect(() => {
     if (!isOpen) return;
+    setSelected(new Set());
+    setSearch("");
+    setLoading(true);
 
-    setSelectedIds(new Set());
-    setSearchTerm('');
+    postService
+      .getConnections()
+      .then((connections) => {
+        const others = connections
+          .map((connection) =>
+            connection.requester?._id === currentUser.id ? connection.recipient : connection.requester
+          )
+          .filter((person): person is ConnectionUser => Boolean(person?._id));
+        setPeople(others);
+      })
+      .catch((error) => toast.error(getErrorMessage(error, "Couldn't load your connections")))
+      .finally(() => setLoading(false));
+  }, [isOpen, currentUser.id]);
 
-    if (!targetIds.length) {
-      setUsers([]);
-      return;
-    }
+  const filtered = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    return term ? people.filter((person) => person.name?.toLowerCase().includes(term)) : people;
+  }, [people, search]);
 
-    const loadUsers = async () => {
-      setIsLoading(true);
-      try {
-        const fetchedUsers = await Promise.all(
-          targetIds.map((id) => authService.getUserById(id).catch(() => null))
-        );
-        setUsers(fetchedUsers.filter((u): u is IUser => u !== null));
-      } catch (error) {
-        console.error('Error loading network for share:', error);
-        toast.error('Failed to load your network');
-      } finally {
-        setIsLoading(false);
-      }
-    };
-    loadUsers();
-    // targetIdsKey intentionally used instead of targetIds so this doesn't
-    // re-run every render from a new array reference with the same ids.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen, targetIdsKey]);
-
-  const filteredUsers = users.filter((u) =>
-    (u.name || '').toLowerCase().includes(searchTerm.toLowerCase())
-  );
-
-  const toggleSelected = (userId?: string) => {
-    if (!userId) return;
-    setSelectedIds((prev) => {
+  const toggle = (id: string) =>
+    setSelected((prev) => {
       const next = new Set(prev);
-      if (next.has(userId)) next.delete(userId);
-      else next.add(userId);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
       return next;
     });
-  };
 
-  const handleSend = async () => {
-    if (!postId || selectedIds.size === 0) return;
-    setIsSending(true);
+  const send = async () => {
+    if (!postId || selected.size === 0) return;
+    setSending(true);
     try {
-      await postService.shareToUsers(postId, Array.from(selectedIds));
-      toast.success(
-        selectedIds.size === 1 ? 'Post shared!' : `Post shared with ${selectedIds.size} people!`
-      );
+      await postService.shareToUsers(postId, [...selected]);
+      toast.success(selected.size === 1 ? "Post sent" : `Post sent to ${selected.size} people`);
       onClose();
     } catch (error) {
-      console.error('Error sharing post:', error);
-      toast.error('Failed to share post');
+      toast.error(getErrorMessage(error, "Couldn't share the post"));
     } finally {
-      setIsSending(false);
+      setSending(false);
     }
   };
 
   return (
-    <div className={`fixed inset-0 z-50 flex items-center justify-center transition-opacity duration-300 ${isOpen ? 'opacity-100' : 'opacity-0 pointer-events-none'}`}>
-      <div className="absolute inset-0 bg-slate-950/50 backdrop-blur-sm" onClick={onClose} />
-      <div className="relative mx-4 flex max-h-[80dvh] w-full max-w-md flex-col rounded-2xl border border-border bg-card p-6 shadow-float">
-        <button onClick={onClose} className="absolute right-4 top-4 rounded-full p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground" type="button">
-          <X className="h-5 w-5" />
-        </button>
-        <h3 className="mb-4 text-xl font-semibold text-foreground [font-family:var(--font-display)]">Share to</h3>
+    <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="flex max-h-[85dvh] flex-col sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Send to connections</DialogTitle>
+          <DialogDescription>They'll get it in their messages and notifications.</DialogDescription>
+        </DialogHeader>
 
-        <div className="relative mb-4">
-          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-          <input
-            type="text"
-            placeholder="Search people..."
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            className="w-full rounded-xl border border-border bg-background py-2 pl-9 pr-4 text-sm text-foreground outline-none transition-colors focus:border-primary focus:ring-2 focus:ring-primary/15"
-          />
+        <div className="relative">
+          <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+          <Input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search connections" className="pl-9" />
         </div>
 
-        <div className="flex-grow overflow-y-auto space-y-1 -mx-2 px-2">
-          {isLoading ? (
-            <div className="flex justify-center py-8">
-              <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" />
+        <div className="-mx-2 min-h-40 flex-1 overflow-y-auto px-2">
+          {loading ? (
+            <div className="flex justify-center py-10">
+              <Loader2 className="size-6 animate-spin text-muted-foreground" />
             </div>
-          ) : filteredUsers.length === 0 ? (
-            <p className="text-muted-foreground text-center py-8 text-sm">
-              {targetIds.length === 0
-                ? 'Follow people or gain followers to share posts with them.'
-                : 'No matches found.'}
-            </p>
+          ) : filtered.length === 0 ? (
+            <EmptyState
+              icon={<Users className="size-6" />}
+              title={people.length ? "No matches" : "No connections yet"}
+              description={people.length ? "Try another name." : "Connect with people to share posts with them."}
+              className="py-8"
+            />
           ) : (
-            filteredUsers.map((user) => {
-              const uid = getUserId(user);
-              const isSelected = !!uid && selectedIds.has(uid);
-              return (
-                <button
-                  type="button"
-                  key={uid}
-                  onClick={() => toggleSelected(uid)}
-                  className={`flex w-full items-center rounded-xl p-2 transition-colors ${
-                    isSelected ? 'bg-primary/5' : 'hover:bg-muted'
-                  }`}
-                >
-                  <img
-                    src={user.profileImage || 'https://via.placeholder.com/40'}
-                    alt={user.name || 'User'}
-                    className="mr-3 h-10 w-10 rounded-full object-cover ring-1 ring-border"
-                  />
-                  <div className="text-left flex-grow min-w-0">
-                    <p className="text-sm font-medium text-foreground truncate">{user.name || 'Unnamed User'}</p>
-                    <p className="text-xs text-muted-foreground truncate">{user.profession || user.role || ''}</p>
-                  </div>
-                  <span
-                    className={`flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-full border transition-colors ${
-                      isSelected ? 'border-primary bg-primary' : 'border-muted-foreground/30'
-                    }`}
-                  >
-                    {isSelected && <Check className="w-3.5 h-3.5 text-primary-foreground" />}
-                  </span>
-                </button>
-              );
-            })
+            <ul className="space-y-1">
+              {filtered.map((person) => {
+                const isSelected = selected.has(person._id);
+                return (
+                  <li key={person._id}>
+                    <button
+                      type="button"
+                      onClick={() => toggle(person._id)}
+                      className={cn(
+                        "flex w-full items-center gap-3 rounded-xl px-2 py-2 text-left transition-colors hover:bg-accent",
+                        isSelected && "bg-primary/10"
+                      )}
+                    >
+                      <UserAvatar name={person.name} src={person.profileImage} className="size-9" />
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-sm font-medium">{person.name}</span>
+                        {person.profession && <span className="block truncate text-xs text-muted-foreground">{person.profession}</span>}
+                      </span>
+                      <span
+                        className={cn(
+                          "flex size-5 items-center justify-center rounded-full border",
+                          isSelected ? "border-primary bg-primary text-primary-foreground" : "border-border"
+                        )}
+                      >
+                        {isSelected && <Check className="size-3" />}
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
           )}
         </div>
 
-        <button
-          type="button"
-          onClick={handleSend}
-          disabled={selectedIds.size === 0 || isSending}
-          className="mt-4 w-full rounded-xl bg-primary py-2.5 text-sm font-semibold text-primary-foreground shadow-sm transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          {isSending
-            ? 'Sending...'
-            : selectedIds.size > 0
-              ? `Send to ${selectedIds.size} ${selectedIds.size === 1 ? 'person' : 'people'}`
-              : 'Select people to share with'}
-        </button>
-      </div>
-    </div>
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose} disabled={sending}>
+            Cancel
+          </Button>
+          <Button onClick={send} disabled={selected.size === 0 || sending}>
+            {sending && <Loader2 className="animate-spin" />}
+            Send{selected.size > 0 ? ` (${selected.size})` : ""}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 };
 

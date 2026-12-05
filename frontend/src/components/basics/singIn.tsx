@@ -27,7 +27,7 @@ function getOnboardingPath(user?: IUser | null): string {
   if (!user.interests?.length && !user.interestRefs?.length) {
     return "/choose-interest";
   }
-  return "/mainpage/dashboard";
+  return "/home";
 }
 
 export default function LoginPage() {
@@ -281,6 +281,11 @@ const handleGoogleLoginSuccess = async (
             className="text-primary font-medium hover:underline"
           >
             Create one
+          </Link>
+        </p>
+        <p className="text-center text-xs">
+          <Link to="/admin/signin" className="text-muted-foreground hover:text-foreground hover:underline">
+            Admin login
           </Link>
         </p>
       </motion.div>

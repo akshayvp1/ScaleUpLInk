@@ -1,6 +1,10 @@
 import { injectable, inject } from "tsyringe";
 import { IConnectionRepository } from "../../repositories/connection/interface/IConnectionRepository";
 import { ConnectionStatus } from "../../interfaces/IConnection";
+import SubscriptionRepository from "../../repositories/subscription/subscriptionRepository";
+import { hasActiveSubscription } from "../subscription/subscriptionService";
+import { PaymentRequiredError } from "../../utils/error";
+import SettingsService from "../platform/settingsService";
 
 // Thrown as plain Error messages; controller maps them to HTTP status codes.
 export const ConnectionErrors = {
@@ -16,8 +20,42 @@ export const ConnectionErrors = {
 class ConnectionService {
   constructor(
     @inject("IConnectionRepository")
-    private readonly connectionRepository: IConnectionRepository
+    private readonly connectionRepository: IConnectionRepository,
+    @inject("SubscriptionRepository")
+    private readonly subscriptionRepository: SubscriptionRepository,
+    @inject("SettingsService")
+    private readonly settingsService: SettingsService
   ) {}
+
+  /**
+   * Free entrepreneurs may hold an admin-configured number of investor
+   * connections (accepted + requests they sent). Beyond that they need an
+   * active subscription. Investors and admins are never limited.
+   */
+  private async assertCanConnect(actingUserId: string, otherUserId: string): Promise<void> {
+    const [actor, other] = await Promise.all([
+      this.subscriptionRepository.findUser(actingUserId),
+      this.subscriptionRepository.findUser(otherUserId),
+    ]);
+
+    if (!actor || !other) throw new Error(ConnectionErrors.NOT_FOUND);
+    if (actor.role !== "entrepreneur" || other.role !== "investor") return;
+    if (hasActiveSubscription(actor)) return;
+
+    const { subscription } = await this.settingsService.getSettings();
+    // With subscriptions switched off by an admin, nobody is limited.
+    if (!subscription.enabled) return;
+
+    const limit = subscription.freeInvestorConnectionLimit;
+    const used = await this.connectionRepository.countInvestorConnections(actingUserId);
+    if (used >= limit) {
+      throw new PaymentRequiredError(
+        limit === 0
+          ? "Upgrade to Premium to connect with investors."
+          : `Free accounts can connect with ${limit} investor${limit === 1 ? "" : "s"}. Upgrade to Premium to connect with more.`
+      );
+    }
+  }
 
   async sendRequest(
     requesterId: string,
@@ -55,6 +93,8 @@ class ConnectionService {
       }
     }
 
+    await this.assertCanConnect(requesterId, recipientId);
+
     return await this.connectionRepository.create(
       requesterId,
       recipientId
@@ -85,6 +125,10 @@ class ConnectionService {
       throw new Error(
         ConnectionErrors.ALREADY_RESOLVED
       );
+    }
+
+    if (accept) {
+      await this.assertCanConnect(recipientId, connection.requester.toString());
     }
 
     const status: ConnectionStatus = accept

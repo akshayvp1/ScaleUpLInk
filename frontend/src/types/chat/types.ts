@@ -6,6 +6,7 @@ export type ChatMessageType =
   | "text"
   | "image"
   | "video"
+  | "audio"
   | "file"
   | "sticker"
   | "post"
@@ -39,6 +40,8 @@ export interface ChatMessage {
   fileName?: string;
   fileSize?: number;
   mimeType?: string;
+  /** Seconds, for audio and video. */
+  duration?: number;
   postId?: string;
   postContent?: string;
   postMedia?: string;
@@ -70,6 +73,7 @@ export interface Contact {
 export interface UserList {
   _id: string;
   name: string;
+  username?: string;
   email?: string;
   profession?: string;
   role?: string;
@@ -123,6 +127,8 @@ export interface GroupMessage {
   fileName?: string;
   fileSize?: number;
   mimeType?: string;
+  /** Seconds, for audio and video. */
+  duration?: number;
   postId?: string;
   postContent?: string;
   postMedia?: string;
