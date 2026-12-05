@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { usePlatformSettings } from "../../context/PlatformSettingsContext";
-import { ImagePlus, Loader2, Video, X } from "lucide-react";
+import { ImagePlus, Loader2, Video } from "lucide-react";
 import { toast } from "react-hot-toast";
 
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../ui/dialog";
@@ -8,7 +8,6 @@ import { Button } from "../ui/button";
 import { Textarea } from "../ui/textarea";
 import AiWriteButton from "../ai/AiWriteButton";
 import aiService from "../../services/ai/aiService";
-import { Progress } from "../ui/progress";
 import { UserAvatar } from "../common/UserAvatar";
 import feedService from "../../services/feed/feedService";
 import { useCurrentUser } from "../../hooks/useCurrentUser";
@@ -16,6 +15,7 @@ import { getMediaKind, uploadMedia, validateMediaFile, type MediaKind } from "..
 import { extractHashtags } from "../../lib/format";
 import { getErrorMessage } from "../../lib/apiError";
 import { emitAppEvent } from "../../lib/appEvents";
+import { HashtagChips, MediaPreview } from "./create-post/ComposerAttachments";
 
 const MAX_LENGTH = 3000;
 
@@ -151,47 +151,18 @@ export function CreatePostDialog({ open, onOpenChange, initialMedia = null }: Cr
             />
           )}
 
-          {hashtags.length > 0 && (
-            <div className="flex flex-wrap gap-1.5">
-              {hashtags.map((tag) => (
-                <span key={tag} className="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">
-                  #{tag}
-                </span>
-              ))}
-            </div>
-          )}
+          <HashtagChips hashtags={hashtags} />
 
-          {preview && (
-            <div className="relative overflow-hidden rounded-xl border border-border/70 bg-muted">
-              {mediaKind === "video" ? (
-                <video src={preview} controls playsInline className="max-h-80 w-full bg-black object-contain" />
-              ) : (
-                <img src={preview} alt="Selected media" className="max-h-80 w-full object-contain" />
-              )}
-              {!submitting && (
-                <Button
-                  type="button"
-                  size="icon-sm"
-                  variant="secondary"
-                  className="absolute right-2 top-2 rounded-full bg-black/60 text-white hover:bg-black/80"
-                  onClick={() => {
-                    setFile(null);
-                    setPreview(null);
-                  }}
-                  aria-label="Remove media"
-                >
-                  <X />
-                </Button>
-              )}
-            </div>
-          )}
-
-          {progress !== null && (
-            <div className="space-y-1">
-              <Progress value={progress} />
-              <p className="text-xs text-muted-foreground">Uploading… {progress}%</p>
-            </div>
-          )}
+          <MediaPreview
+            preview={preview}
+            mediaKind={mediaKind}
+            progress={progress}
+            submitting={submitting}
+            onRemove={() => {
+              setFile(null);
+              setPreview(null);
+            }}
+          />
         </div>
 
         <DialogFooter className="flex-row items-center justify-between border-t border-border/70 px-5 py-3 sm:justify-between">

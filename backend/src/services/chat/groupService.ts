@@ -10,6 +10,7 @@ import { EventDocument } from "../../interfaces/IEvent";
 import ConnectionService from "../connection/connectionService";
 import { IPostRepository } from "../../repositories/post/interface/IPostRepository";
 import { normalizeChatPayload } from "../../utils/chatPayload";
+import { attachSharedContentPreview } from "./sharedContentPreview";
 
 @injectable()
 class GroupService implements IGroupService {
@@ -127,41 +128,11 @@ class GroupService implements IGroupService {
   ): Promise<IGroupMessage> {
     this.assertValidObjectId(groupId, "group id");
     await this.assertMember(groupId, senderId);
-    let payload = normalizeChatPayload(input);
-
-    if (payload.type === "post" && payload.postId) {
-      const preview = await this.postRepository.getSharePreview(payload.postId);
-
-      if (!preview) {
-        throw new Error("Post not found");
-      }
-
-      payload = { ...payload, ...preview };
-    }
-
-    if (payload.type === "event" && payload.eventId) {
-      const event = await this.eventModel
-        .findById(payload.eventId)
-        .select(
-          "eventStatus eventTitle mainBanner startDate startTime venueName city"
-        )
-        .lean();
-
-      if (!event || event.eventStatus !== "approve") {
-        throw new Error("Event not found or not available to share");
-      }
-
-      payload = {
-        ...payload,
-        eventTitle: event.eventTitle,
-        eventImage: event.mainBanner,
-        eventStartDate: new Date(event.startDate).toISOString(),
-        eventStartTime: event.startTime,
-        eventVenue: event.venueName,
-        eventCity: event.city,
-      };
-    }
-
+    const payload = await attachSharedContentPreview(
+      normalizeChatPayload(input),
+      this.postRepository,
+      this.eventModel
+    );
     return await this.groupRepository.saveGroupMessage(groupId, senderId, payload);
   }
 

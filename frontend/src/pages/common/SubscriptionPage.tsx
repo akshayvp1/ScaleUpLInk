@@ -1,33 +1,30 @@
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { Check, Crown, Loader2, ShieldCheck } from "lucide-react";
+import { Crown, ShieldCheck } from "lucide-react";
 import { toast } from "react-hot-toast";
 
 import { Card } from "../../components/ui/card";
 import { Button } from "../../components/ui/button";
-import { Badge } from "../../components/ui/badge";
 import { Skeleton } from "../../components/ui/skeleton";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../../components/ui/dialog";
 import { PageHeader } from "../../components/common/PageHeader";
-import { SubscriptionCheckout } from "../../components/subscription/SubscriptionCheckout";
+import { CheckoutDialog, type CheckoutState } from "../../components/subscription/CheckoutDialog";
+import { PlanOptionCard } from "../../components/subscription/PlanOptionCard";
+import { Feature } from "../../components/subscription/PlanFeature";
 import subscriptionService, {
   type SubscriptionOverview,
   type SubscriptionPlan,
 } from "../../services/subscription/subscriptionService";
 import { usePlatformSettings } from "../../context/PlatformSettingsContext";
-import { durationLabel, pricePerMonth, savingsPercent } from "../../lib/plans";
 import { isStripeConfigured } from "../../lib/stripe";
 import { formatCurrency, formatDate } from "../../lib/format";
 import { getErrorMessage } from "../../lib/apiError";
 import { cn } from "../../lib/utils";
 
-const FALLBACK_FEATURES = ["Unlimited connections with investors", "Premium badge on your profile"];
-
 export default function SubscriptionPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const [overview, setOverview] = useState<SubscriptionOverview | null>(null);
   const [loading, setLoading] = useState(true);
-  const [checkout, setCheckout] = useState<{ plan: SubscriptionPlan; clientSecret: string } | null>(null);
+  const [checkout, setCheckout] = useState<CheckoutState | null>(null);
   const [startingPlan, setStartingPlan] = useState<string | null>(null);
   const { settings } = usePlatformSettings();
   const [activating, setActivating] = useState(false);
@@ -134,51 +131,17 @@ export default function SubscriptionPage() {
 
         {loading
           ? Array.from({ length: 2 }).map((_, index) => <Skeleton key={index} className="h-80 rounded-2xl" />)
-          : plans.map((plan) => {
-              const highlighted = plan.code === featuredCode;
-              const savings = savingsPercent(plan, plans);
-              const period = durationLabel(plan.durationDays);
-              const features = plan.features.length ? plan.features : FALLBACK_FEATURES;
-              return (
-                <Card
-                  key={plan.id}
-                  className={cn(
-                    "relative gap-4 rounded-2xl p-6 shadow-soft",
-                    highlighted ? "border-primary ring-1 ring-primary/40" : "border-border/70"
-                  )}
-                >
-                  {(highlighted || savings > 0) && (
-                    <Badge className="absolute -top-3 left-6">{savings > 0 ? `Save ${savings}%` : "Most popular"}</Badge>
-                  )}
-                  <div>
-                    <p className="text-sm font-semibold text-muted-foreground">{plan.name}</p>
-                    <p className="mt-1 text-3xl font-bold">
-                      {formatCurrency(plan.price, plan.currency)}
-                      <span className="text-base font-medium text-muted-foreground">/{period}</span>
-                    </p>
-                    {period !== "month" && plan.durationDays >= 60 && (
-                      <p className="text-xs text-muted-foreground">
-                        ≈ {formatCurrency(Math.round(pricePerMonth(plan)), plan.currency)}/month
-                      </p>
-                    )}
-                    {plan.description && <p className="mt-2 text-sm text-muted-foreground">{plan.description}</p>}
-                  </div>
-                  <ul className="flex-1 space-y-2 text-sm">
-                    {features.map((feature) => (
-                      <Feature key={feature}>{feature}</Feature>
-                    ))}
-                  </ul>
-                  <Button
-                    variant={highlighted ? "default" : "outline"}
-                    onClick={() => startCheckout(plan)}
-                    disabled={startingPlan !== null}
-                  >
-                    {startingPlan === plan.code && <Loader2 className="animate-spin" />}
-                    {status?.isActive ? "Extend" : "Upgrade"} · {formatCurrency(plan.price, plan.currency)}
-                  </Button>
-                </Card>
-              );
-            })}
+          : plans.map((plan) => (
+              <PlanOptionCard
+                key={plan.id}
+                plan={plan}
+                plans={plans}
+                highlighted={plan.code === featuredCode}
+                isActive={Boolean(status?.isActive)}
+                startingPlan={startingPlan}
+                onSelect={(item) => void startCheckout(item)}
+              />
+            ))}
       </div>
 
       {!loading && plans.length === 0 && (
@@ -206,38 +169,12 @@ export default function SubscriptionPage() {
         <ShieldCheck className="size-4" /> One-time payment per period. No automatic renewal.
       </p>
 
-      <Dialog open={checkout !== null} onOpenChange={(open) => !open && !activating && setCheckout(null)}>
-        <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>{checkout?.plan.name}</DialogTitle>
-            <DialogDescription>
-              {checkout && `${formatCurrency(checkout.plan.price, checkout.plan.currency)} for ${checkout.plan.durationDays} days of Premium.`}
-            </DialogDescription>
-          </DialogHeader>
-          {activating ? (
-            <div className="flex flex-col items-center gap-3 py-8 text-sm text-muted-foreground">
-              <Loader2 className="size-6 animate-spin" /> Activating your plan…
-            </div>
-          ) : (
-            checkout && (
-              <SubscriptionCheckout
-                clientSecret={checkout.clientSecret}
-                amount={checkout.plan.price}
-                onPaid={(intentId) => void activate(intentId)}
-              />
-            )
-          )}
-        </DialogContent>
-      </Dialog>
+      <CheckoutDialog
+        checkout={checkout}
+        activating={activating}
+        onClose={() => setCheckout(null)}
+        onPaid={(intentId) => void activate(intentId)}
+      />
     </div>
-  );
-}
-
-function Feature({ children }: { children: ReactNode }) {
-  return (
-    <li className="flex items-start gap-2">
-      <Check className="mt-0.5 size-4 shrink-0 text-emerald-600" />
-      <span>{children}</span>
-    </li>
   );
 }

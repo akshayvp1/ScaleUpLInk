@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import { useNavigate } from "react-router-dom";
 import { useForm } from "react-hook-form";
@@ -13,32 +13,33 @@ import { AuthHeader } from "../auth/AuthHeader";
 import { FormField } from "../auth/FormField";
 import authService from "../../services/user/authService";
 import { RootState } from "../../redux/app/store";
+import { INVESTOR_FIELDS, type InvestorRegistrationForm } from "./register/investorRegisterFields";
 
-interface InvestorRegistrationForm {
-  name: string;
-  email: string;
-  companyName: string;
-  companyFounded: string;
-  businessRegNumber: string;
-  contactNumber: string;
-}
+const REDIRECT_DELAY_MS = 1500;
 
 export default function InvestorRegistrationPage() {
   const navigate = useNavigate();
   const [errorMessage, setErrorMessage] = useState<string>("");
   const [successMessage, setSuccessMessage] = useState<string>("");
   const [isLoading, setIsLoading] = useState<boolean>(false);
+  const redirectTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const tempUser = useSelector((state: RootState) => state.tempUser.tempUser);
 
   const {
     register,
     handleSubmit,
     formState: { errors },
-  } = useForm<InvestorRegistrationForm>({
-    mode: "onChange",
-  });
+  } = useForm<InvestorRegistrationForm>({ mode: "onChange" });
+
+  useEffect(() => () => {
+    if (redirectTimer.current) clearTimeout(redirectTimer.current);
+  }, []);
 
   const onSubmit = async (data: InvestorRegistrationForm) => {
+    if (isLoading) return;
+    setIsLoading(true);
+    setErrorMessage("");
+    setSuccessMessage("");
     const userData = {
       name: tempUser?.name,
       email: tempUser?.email,
@@ -48,26 +49,13 @@ export default function InvestorRegistrationPage() {
       businessRegNumber: data.businessRegNumber,
       contactNumber: data.contactNumber,
     };
-    if (isLoading) return;
-
-    setIsLoading(true);
     try {
-      setErrorMessage("");
-      setSuccessMessage("");
-
       await authService.completeProfile(userData);
-
-      setTimeout(() => {
-        setSuccessMessage("Registration Successful 🎉");
-        navigate("/profession");
-      }, 1500);
+      // Show the success message, then move on. Stay "loading" so the form can't be resubmitted.
+      setSuccessMessage("Registration Successful 🎉");
+      redirectTimer.current = setTimeout(() => navigate("/profession"), REDIRECT_DELAY_MS);
     } catch (error) {
-      setErrorMessage(
-        error instanceof Error
-          ? error.message
-          : "Registration failed. Please try again."
-      );
-    } finally {
+      setErrorMessage(error instanceof Error ? error.message : "Registration failed. Please try again.");
       setIsLoading(false);
     }
   };
@@ -106,113 +94,21 @@ export default function InvestorRegistrationPage() {
         )}
 
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-4" noValidate>
-          <FormField
-            id="companyName"
-            label="Company name"
-            required
-            error={errors.companyName?.message}
-          >
-            <Input
-              id="companyName"
-              type="text"
-              autoComplete="organization"
-              placeholder="Acme Ventures"
-              {...register("companyName", {
-                required: "Company name is required",
-                minLength: {
-                  value: 5,
-                  message: "Company name must be at least 5 characters",
-                },
-                pattern: {
-                  value: /^[a-zA-Z0-9\s]+$/,
-                  message:
-                    "Company name must contain only letters, numbers and spaces",
-                },
-              })}
-              aria-invalid={Boolean(errors.companyName)}
-            />
-          </FormField>
+          {INVESTOR_FIELDS.map((field) => (
+            <FormField key={field.name} id={field.name} label={field.label} required error={errors[field.name]?.message}>
+              <Input
+                id={field.name}
+                type={field.type}
+                inputMode={field.inputMode}
+                autoComplete={field.autoComplete}
+                placeholder={field.placeholder}
+                {...register(field.name, field.rules)}
+                aria-invalid={Boolean(errors[field.name])}
+              />
+            </FormField>
+          ))}
 
-          <FormField
-            id="companyFounded"
-            label="Year founded"
-            required
-            error={errors.companyFounded?.message}
-          >
-            <Input
-              id="companyFounded"
-              type="text"
-              inputMode="numeric"
-              placeholder="2018"
-              {...register("companyFounded", {
-                required: "Founding year is required",
-                pattern: {
-                  value: /^(19[0-9][0-9]|20[0-1][0-9]|202[0-5])$/,
-                  message: "Year must be between 1900-2025 with 4 digits",
-                },
-              })}
-              aria-invalid={Boolean(errors.companyFounded)}
-            />
-          </FormField>
-
-          <FormField
-            id="businessRegNumber"
-            label="Business registration number"
-            required
-            error={errors.businessRegNumber?.message}
-          >
-            <Input
-              id="businessRegNumber"
-              type="text"
-              placeholder="12345"
-              {...register("businessRegNumber", {
-                required: "Business registration number is required",
-                minLength: {
-                  value: 5,
-                  message: "Registration number must be at least 5 characters",
-                },
-                maxLength: {
-                  value: 15,
-                  message: "Registration number must be at most 15 characters",
-                },
-                pattern: {
-                  value: /^\S+$/,
-                  message: "Registration number cannot contain spaces",
-                },
-              })}
-              aria-invalid={Boolean(errors.businessRegNumber)}
-            />
-          </FormField>
-
-          <FormField
-            id="contactNumber"
-            label="Contact number"
-            required
-            error={errors.contactNumber?.message}
-          >
-            <Input
-              id="contactNumber"
-              type="tel"
-              autoComplete="tel"
-              placeholder="9876543210"
-              {...register("contactNumber", {
-                required: "Contact number is required",
-                pattern: {
-                  value: /^[0-9]{10,15}$/,
-                  message:
-                    "Please enter a valid contact number (10-15 digits)",
-                },
-              })}
-              aria-invalid={Boolean(errors.contactNumber)}
-            />
-          </FormField>
-
-          <Button
-            type="submit"
-            size="lg"
-            className="w-full"
-            loading={isLoading}
-          >
+          <Button type="submit" size="lg" className="w-full" loading={isLoading}>
             Complete registration
           </Button>
         </form>

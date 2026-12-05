@@ -2,6 +2,7 @@ import "./config/env";
 import "reflect-metadata";
 import express from "express";
 import cors from "cors";
+import helmet from "helmet";
 import morgan from "morgan";
 import http from "http";
 import cookieParser from "cookie-parser";
@@ -37,6 +38,8 @@ app.set("io", io);
 const PORT = process.env.PORT || 4040;
 
 // Middlewares
+// Security headers. Cross-origin resources stay allowed: the SPA runs on a different origin.
+app.use(helmet({ crossOriginResourcePolicy: { policy: "cross-origin" } }));
 app.use(cors(corsOptions));
 
 app.use(morgan(process.env.NODE_ENV === "production" ? "combined" : "dev"));

@@ -1,173 +1,103 @@
-import { useState, useEffect } from "react";
-import { motion } from "framer-motion";
-import { Link, useNavigate } from "react-router-dom";
-import { useSelector } from "react-redux";
-import { AlertCircle, CheckCircle2, KeyRound } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Link, Navigate, useNavigate } from "react-router-dom";
+import { KeyRound } from "lucide-react";
 
 import { Button } from "../ui/button";
-import { Alert, AlertDescription, AlertTitle } from "../ui/alert";
-import { AuthLayout } from "../auth/AuthLayout";
-import { AuthHeader } from "../auth/AuthHeader";
+import { AuthCard } from "../auth/AuthCard";
+import { FormAlert } from "../auth/FormAlert";
 import { OtpInput } from "../auth/OtpInput";
-import authService from "../../services/user/authService";
-import { RootState } from "../../redux/app/store";
+import passwordResetApi from "../../services/auth/passwordResetApi";
+import { passwordResetSession } from "../../lib/passwordResetSession";
+import { getErrorMessage } from "../../lib/apiError";
 import { cn } from "../../lib/utils";
 
+/** Step 2 of 3: verify the emailed code. */
 export default function ResetPasswordOTPVerification() {
-  const [otp, setOtp] = useState<string>("");
-  const [timeLeft, setTimeLeft] = useState<number>(30);
-  const [otpKey, setOtpKey] = useState<number>(0);
-  const tempUser = useSelector((state: RootState) => state.tempUser.tempUser);
   const navigate = useNavigate();
-
-  const [successMessage, setSuccessMessage] = useState<string | null>(null);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [isResending, setIsResending] = useState<boolean>(false);
-  const [isVerifying, setIsVerifying] = useState<boolean>(false);
+  const email = passwordResetSession.email();
+  const [otp, setOtp] = useState("");
+  const [otpKey, setOtpKey] = useState(0);
+  const [wait, setWait] = useState(passwordResetSession.resendWait);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [verifying, setVerifying] = useState(false);
+  const [resending, setResending] = useState(false);
 
   useEffect(() => {
-    if (timeLeft <= 0) return;
-    const timer = setTimeout(() => setTimeLeft((prev) => prev - 1), 1000);
-    return () => clearTimeout(timer);
-  }, [timeLeft]);
+    if (wait <= 0) return;
+    const timer = window.setTimeout(() => setWait(passwordResetSession.resendWait()), 1000);
+    return () => window.clearTimeout(timer);
+  }, [wait]);
 
-  const handleResend = async () => {
-    setIsResending(true);
-    setErrorMessage(null);
-    setSuccessMessage(null);
+  if (!email) return <Navigate to="/forgot-password" replace />;
 
+  const resend = async () => {
+    setResending(true);
+    setError(null);
+    setNotice(null);
     try {
-      const email = localStorage.getItem("email");
-      await authService.forgotPassword(email as string);
-
-      setSuccessMessage("OTP resent successfully!");
-      setTimeLeft(30);
+      const { resendInSeconds } = await passwordResetApi.requestCode(email);
+      passwordResetSession.setResendCooldown(resendInSeconds);
+      setWait(resendInSeconds);
       setOtp("");
-      setOtpKey((current) => current + 1);
-    } catch (error) {
-      console.error("Error resending OTP:", error);
-      setErrorMessage("Failed to resend OTP. Please try again.");
+      setOtpKey((key) => key + 1);
+      setNotice("A new code is on its way.");
+    } catch (err) {
+      setError(getErrorMessage(err, "Couldn't resend the code."));
     } finally {
-      setIsResending(false);
+      setResending(false);
     }
   };
 
-  const handleVerifyOtp = async () => {
-    if (otp.length !== 6 || isNaN(Number(otp))) {
-      setErrorMessage("Please enter a valid 6-digit OTP.");
+  const verify = async () => {
+    if (!/^\d{6}$/.test(otp)) {
+      setError("Enter the 6-digit code.");
       return;
     }
-
-    setIsVerifying(true);
-    setErrorMessage(null);
-    setSuccessMessage(null);
-
+    setVerifying(true);
+    setError(null);
+    setNotice(null);
     try {
-      const email = localStorage.getItem("email");
-      const response = await authService.verifyforgotOtp(email as string, otp);
-
-      if (!response || !response.success || !response.resetToken) {
-        throw new Error("Invalid OTP");
-      }
-
-      sessionStorage.setItem("resetToken", response.resetToken);
-      setSuccessMessage(
-        "OTP Verified Successfully! Redirecting to reset password..."
-      );
-      setTimeout(() => {
-        navigate("/create-new-password");
-      }, 2000);
-    } catch (error) {
-      console.error("Error verifying OTP:", error);
-      setErrorMessage("Invalid OTP. Please try again.");
+      passwordResetSession.setToken(await passwordResetApi.verifyCode(email, otp));
+      navigate("/create-new-password");
+    } catch (err) {
+      setError(getErrorMessage(err, "That code didn't work. Please try again."));
+      setOtp("");
+      setOtpKey((key) => key + 1);
     } finally {
-      setIsVerifying(false);
+      setVerifying(false);
     }
   };
 
   return (
-    <AuthLayout>
-      <motion.div
-        initial={{ opacity: 0, y: 12 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.35 }}
-        className="space-y-6"
-      >
-        <AuthHeader
-          icon={<KeyRound className="size-6" />}
-          title="Enter reset code"
-          description={`Enter the 6-digit code sent to ${
-            tempUser?.email || "your email"
-          }.`}
-        />
+    <AuthCard icon={<KeyRound className="size-6" />} title="Enter reset code" description={`We sent a 6-digit code to ${email}. It's valid for 10 minutes.`}>
+      <FormAlert tone="success" title="Code sent" message={notice} />
+      <FormAlert tone="error" title="Verification failed" message={error} />
 
-        {successMessage && (
-          <Alert variant="success">
-            <CheckCircle2 />
-            <div>
-              <AlertTitle>Verified</AlertTitle>
-              <AlertDescription>{successMessage}</AlertDescription>
-            </div>
-          </Alert>
-        )}
-        {errorMessage && (
-          <Alert variant="destructive">
-            <AlertCircle />
-            <div>
-              <AlertTitle>Verification failed</AlertTitle>
-              <AlertDescription>{errorMessage}</AlertDescription>
-            </div>
-          </Alert>
-        )}
+      <OtpInput key={otpKey} value={otp} onChange={setOtp} autoFocus invalid={Boolean(error)} disabled={verifying} />
 
-        <OtpInput
-          key={otpKey}
-          value={otp}
-          onChange={setOtp}
-          autoFocus
-          invalid={Boolean(errorMessage)}
-          disabled={isVerifying}
-        />
-
-        <div className="text-muted-foreground space-y-1 text-center text-sm">
-          <p>Code expires in {timeLeft} seconds</p>
-          <p>
-            Didn&apos;t receive the code?{" "}
-            <button
-              type="button"
-              onClick={handleResend}
-              disabled={timeLeft > 0 || isResending}
-              className={cn(
-                "font-medium transition-colors",
-                timeLeft > 0 || isResending
-                  ? "text-muted-foreground/60 cursor-not-allowed"
-                  : "text-primary hover:underline"
-              )}
-            >
-              {isResending ? "Resending..." : "Resend"}
-            </button>
-          </p>
-        </div>
-
-        <Button
-          size="lg"
-          className="w-full"
-          disabled={otp.length !== 6}
-          loading={isVerifying}
-          onClick={handleVerifyOtp}
+      <p className="text-muted-foreground text-center text-sm">
+        Didn&apos;t get it? Check spam, or{" "}
+        <button
+          type="button"
+          onClick={() => void resend()}
+          disabled={wait > 0 || resending}
+          className={cn("font-medium", wait > 0 || resending ? "text-muted-foreground/60 cursor-not-allowed" : "text-primary hover:underline")}
         >
-          Verify code
-        </Button>
+          {resending ? "sending…" : wait > 0 ? `resend in ${wait}s` : "resend the code"}
+        </button>
+      </p>
 
-        <p className="text-muted-foreground text-center text-sm">
-          <Link
-            to="/forgot-password"
-            className="text-primary font-medium hover:underline"
-          >
-            Back to forgot password
-          </Link>
-        </p>
-      </motion.div>
-    </AuthLayout>
+      <Button size="lg" className="w-full" disabled={otp.length !== 6} loading={verifying} onClick={() => void verify()}>
+        Verify code
+      </Button>
+
+      <p className="text-muted-foreground text-center text-sm">
+        Wrong email?{" "}
+        <Link to="/forgot-password" className="text-primary font-medium hover:underline">
+          Change it
+        </Link>
+      </p>
+    </AuthCard>
   );
 }

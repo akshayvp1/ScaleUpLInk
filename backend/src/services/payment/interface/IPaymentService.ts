@@ -53,7 +53,8 @@ export interface IPaymentService {
   retrievePaymentIntent(paymentIntentId: string): Promise<Stripe.PaymentIntent>;
   cancelPayment(paymentIntentId: string): Promise<void>;
   handleWebhookEvent(event: Stripe.Event): Promise<void>;
-  verifyPayment(paymentIntentId: string, userId: string): Promise<any>;
+  bookFreeSeats(eventId: string, userId: string, seatLabels: string[]): Promise<IBooking>;
+  verifyPayment(paymentIntentId: string, userId: string): Promise<IBooking>;
   confirmSeatsBooked(
     eventId: string,
     seatLabels: string[],

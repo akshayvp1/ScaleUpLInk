@@ -9,5 +9,4 @@ export default interface IEventController {
   getEventById: Handler;
   getPaidEvents: Handler;
   createdEvents: Handler;
-  shareEventToUsers: Handler;
 }

@@ -70,6 +70,7 @@ interface IStripeService {
     isRetry?: boolean,
     paymentIntentId?: string
   ): Promise<{ clientSecret: string }>;
+  bookFreeSeats(eventId: string, seatLabels: string[]): Promise<string>;
   verifyPayment(paymentIntentId: string): Promise<Payment>;
   confirmSeatsBooked(
     eventId: string,
@@ -102,6 +103,12 @@ class StripeService implements IStripeService {
       const message = error instanceof Error ? error.message : "Failed to create payment intent.";
       throw new Error(message);
     }
+  }
+
+  /** Books seats priced at 0 (no Stripe). Returns the new booking id. */
+  async bookFreeSeats(eventId: string, seatLabels: string[]): Promise<string> {
+    const { data } = await api.stripe.post("/book-free", { eventId, seatLabels });
+    return data.bookingId as string;
   }
 
   async verifyPayment(paymentIntentId: string): Promise<Payment> {

@@ -22,6 +22,7 @@ payment.post("/subscription/intent", authenticate, activeCheck, asyncHandler(sub
 payment.post("/subscription/confirm", authenticate, activeCheck, asyncHandler(subscriptionController.confirm));
 
 payment.post('/create-payment-intent', authenticate, activeCheck, paymentController.createPaymentIntent.bind(paymentController));
+payment.post("/book-free", authenticate, activeCheck, paymentController.bookFreeSeats.bind(paymentController));
 payment.post("/webhook", paymentController.handleWebhook.bind(paymentController));
 payment.get("/verify-payment/:paymentIntentId", authenticate, activeCheck, paymentController.verifyPayment.bind(paymentController));
 payment.post("/confirm-seats-booked", authenticate, activeCheck, paymentController.confirmSeatsBooked.bind(paymentController));

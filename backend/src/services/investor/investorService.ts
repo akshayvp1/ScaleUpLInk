@@ -88,16 +88,10 @@ class InvestorService implements IInvestorService{
     }
 
     async checkActiveStatus(id:string):Promise<boolean>{
-        try{
-          const user = await this.investorRepository.findInvestorById(id)
-          if(!user){
-            throw new Error("error")
-          }
-          return user.isActive
-        }catch(error){
-          throw error
-        }
-      }
+        const user = await this.investorRepository.findInvestorById(id);
+        if (!user) throw new Error("Investor not found");
+        return user.isActive;
+    }
 
     async listInvestors(
         query: InvestorListQuery,

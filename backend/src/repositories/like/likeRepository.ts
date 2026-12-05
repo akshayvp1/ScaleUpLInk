@@ -12,10 +12,10 @@ class LikeRepository implements ILikeRepository {
 
   try {
     await Like.create({ postId: postObjectId, userId: userObjectId });
-  } catch (error: any) {
-    if (error?.code !== 11000) throw error;
+  } catch (error: unknown) {
+    if ((error as { code?: number } | null)?.code !== 11000) throw error;
     const totalLikes = await Like.countDocuments({ postId: postObjectId });
-    return { liked: true, totalLikes, isNewLike: false }; // <-- added
+    return { liked: true, totalLikes, isNewLike: false };
   }
 
   const updated = await Post.findByIdAndUpdate(

@@ -1,69 +1,17 @@
 import { useCallback, useEffect, useState } from "react";
-import { Archive, Check, Pencil, Plus, Star, Trash2 } from "lucide-react";
+import { Plus } from "lucide-react";
 import toast from "react-hot-toast";
 
-import { Card } from "../../components/ui/card";
 import { Button } from "../../components/ui/button";
-import { Input } from "../../components/ui/input";
-import { Label } from "../../components/ui/label";
-import { Switch } from "../../components/ui/switch";
-import { Textarea } from "../../components/ui/textarea";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../../components/ui/dialog";
 import { PageHeader } from "../../components/common/PageHeader";
 import { ConfirmDialog } from "../../components/common/ConfirmDialog";
-import { DataState, StatusBadge } from "../../components/admin/shared/AdminUI";
-import { platformAdminService, type PlanPayload, type SubscriptionPlan } from "../../services/admin/adminService";
+import { DataState } from "../../components/admin/shared/AdminUI";
+import { PlanCard } from "../../components/admin/plans/PlanCard";
+import { PlanEditorDialog } from "../../components/admin/plans/PlanEditorDialog";
+import { EMPTY_FORM, toForm, toPayload, type PlanForm } from "../../components/admin/plans/planForm";
+import { platformAdminService, type SubscriptionPlan } from "../../services/admin/adminService";
 import { getErrorMessage } from "../../lib/apiError";
-import { formatCurrency } from "../../lib/format";
-import { durationLabel, pricePerMonth } from "../../lib/plans";
 import { emitAppEvent } from "../../lib/appEvents";
-
-const EMPTY_FORM = {
-  code: "",
-  name: "",
-  description: "",
-  price: "",
-  durationDays: "30",
-  features: "",
-  isActive: true,
-  isFeatured: false,
-  sortOrder: "0",
-};
-type PlanForm = typeof EMPTY_FORM;
-
-const DURATION_PRESETS = [
-  { label: "1 month", days: 30 },
-  { label: "3 months", days: 90 },
-  { label: "6 months", days: 180 },
-  { label: "1 year", days: 365 },
-];
-
-const toForm = (plan: SubscriptionPlan): PlanForm => ({
-  code: plan.code,
-  name: plan.name,
-  description: plan.description,
-  price: String(plan.price),
-  durationDays: String(plan.durationDays),
-  features: plan.features.join("\n"),
-  isActive: plan.isActive,
-  isFeatured: plan.isFeatured,
-  sortOrder: String(plan.sortOrder),
-});
-
-const toPayload = (form: PlanForm): PlanPayload => ({
-  code: form.code.trim().toLowerCase(),
-  name: form.name.trim(),
-  description: form.description.trim(),
-  price: Number(form.price),
-  durationDays: Number(form.durationDays),
-  features: form.features
-    .split("\n")
-    .map((line) => line.trim())
-    .filter(Boolean),
-  isActive: form.isActive,
-  isFeatured: form.isFeatured,
-  sortOrder: Number(form.sortOrder) || 0,
-});
 
 const PlanManagement = () => {
   const [plans, setPlans] = useState<SubscriptionPlan[]>([]);
@@ -175,146 +123,26 @@ const PlanManagement = () => {
       >
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {plans.map((plan) => (
-            <Card key={plan.id} className="flex flex-col gap-4 p-5">
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <p className="flex items-center gap-1.5 font-semibold">
-                    {plan.name}
-                    {plan.isFeatured && <Star className="size-4 fill-amber-400 text-amber-400" aria-label="Featured" />}
-                  </p>
-                  <p className="font-mono text-xs text-muted-foreground">{plan.code}</p>
-                </div>
-                {plan.isActive ? <StatusBadge tone="success">Live</StatusBadge> : <StatusBadge tone="neutral">Hidden</StatusBadge>}
-              </div>
-              <div>
-                <p className="text-2xl font-bold">
-                  {formatCurrency(plan.price, plan.currency)}
-                  <span className="text-sm font-medium text-muted-foreground"> / {durationLabel(plan.durationDays)}</span>
-                </p>
-                <p className="text-xs text-muted-foreground">
-                  {plan.durationDays} days · ≈ {formatCurrency(Math.round(pricePerMonth(plan)), plan.currency)}/month
-                </p>
-              </div>
-              {plan.description && <p className="text-sm text-muted-foreground">{plan.description}</p>}
-              {plan.features.length > 0 && (
-                <ul className="space-y-1 text-sm">
-                  {plan.features.map((feature) => (
-                    <li key={feature} className="flex gap-2">
-                      <Check className="mt-0.5 size-4 shrink-0 text-emerald-600" /> {feature}
-                    </li>
-                  ))}
-                </ul>
-              )}
-              <div className="mt-auto flex flex-wrap gap-2 border-t pt-4">
-                <Button size="sm" variant="outline" onClick={() => openEditor(plan)}>
-                  <Pencil /> Edit
-                </Button>
-                <Button size="sm" variant="outline" onClick={() => void toggleActive(plan)}>
-                  <Archive /> {plan.isActive ? "Hide" : "Publish"}
-                </Button>
-                <Button size="sm" variant="ghost" className="ml-auto text-destructive" onClick={() => setDeleting(plan)} aria-label="Delete plan">
-                  <Trash2 />
-                </Button>
-              </div>
-            </Card>
+            <PlanCard
+              key={plan.id}
+              plan={plan}
+              onEdit={openEditor}
+              onToggleActive={(item) => void toggleActive(item)}
+              onDelete={setDeleting}
+            />
           ))}
         </div>
       </DataState>
 
-      <Dialog open={editing !== null} onOpenChange={(open) => !open && !saving && setEditing(null)}>
-        <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-lg">
-          <DialogHeader>
-            <DialogTitle>{isNew ? "New plan" : `Edit ${form.name || "plan"}`}</DialogTitle>
-            <DialogDescription>Members see the name, price, description and features on the Premium page.</DialogDescription>
-          </DialogHeader>
-
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="space-y-1.5 sm:col-span-2">
-              <Label htmlFor="plan-name">Name</Label>
-              <Input id="plan-name" value={form.name} onChange={(event) => set("name", event.target.value)} placeholder="Premium Quarterly" />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="plan-code">Code</Label>
-              <Input
-                id="plan-code"
-                value={form.code}
-                onChange={(event) => set("code", event.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ""))}
-                placeholder="quarterly"
-              />
-              <p className="text-xs text-muted-foreground">Lowercase id; locked once someone buys it.</p>
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="plan-price">Price</Label>
-              <Input id="plan-price" type="number" min={1} inputMode="decimal" value={form.price} onChange={(event) => set("price", event.target.value)} placeholder="499" />
-            </div>
-            <div className="space-y-1.5 sm:col-span-2">
-              <Label htmlFor="plan-duration">Duration (days)</Label>
-              <div className="flex flex-wrap gap-2">
-                <Input
-                  id="plan-duration"
-                  type="number"
-                  min={1}
-                  className="w-28"
-                  value={form.durationDays}
-                  onChange={(event) => set("durationDays", event.target.value)}
-                />
-                {DURATION_PRESETS.map((preset) => (
-                  <Button
-                    key={preset.days}
-                    type="button"
-                    size="sm"
-                    variant={Number(form.durationDays) === preset.days ? "default" : "outline"}
-                    onClick={() => set("durationDays", String(preset.days))}
-                  >
-                    {preset.label}
-                  </Button>
-                ))}
-              </div>
-            </div>
-            <div className="space-y-1.5 sm:col-span-2">
-              <Label htmlFor="plan-description">Short description</Label>
-              <Input
-                id="plan-description"
-                value={form.description}
-                maxLength={240}
-                onChange={(event) => set("description", event.target.value)}
-                placeholder="Best value for growing founders"
-              />
-            </div>
-            <div className="space-y-1.5 sm:col-span-2">
-              <Label htmlFor="plan-features">Features (one per line)</Label>
-              <Textarea
-                id="plan-features"
-                rows={4}
-                value={form.features}
-                onChange={(event) => set("features", event.target.value)}
-                placeholder={"Unlimited investor connections\nPremium badge"}
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="plan-order">Display order</Label>
-              <Input id="plan-order" type="number" value={form.sortOrder} onChange={(event) => set("sortOrder", event.target.value)} />
-            </div>
-            <div className="flex flex-col justify-end gap-3">
-              <label className="flex items-center justify-between gap-3 text-sm">
-                Live for members <Switch checked={form.isActive} onCheckedChange={(value) => set("isActive", value)} />
-              </label>
-              <label className="flex items-center justify-between gap-3 text-sm">
-                Highlight as best value <Switch checked={form.isFeatured} onCheckedChange={(value) => set("isFeatured", value)} />
-              </label>
-            </div>
-          </div>
-
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setEditing(null)} disabled={saving}>
-              Cancel
-            </Button>
-            <Button onClick={() => void save()} disabled={saving}>
-              {isNew ? "Create plan" : "Save changes"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <PlanEditorDialog
+        open={editing !== null}
+        isNew={isNew}
+        form={form}
+        set={set}
+        saving={saving}
+        onClose={() => setEditing(null)}
+        onSave={() => void save()}
+      />
 
       <ConfirmDialog
         open={deleting !== null}

@@ -1,21 +1,25 @@
-
 import { injectable, inject } from "tsyringe";
+import { Model, Types } from "mongoose";
 import { IUser } from "../../interfaces/IUser";
 import { IUserRepository } from "../entrepreneur/interface/IUserRepository";
-import { Model, Types } from "mongoose";
+
+const PROFILE_FIELDS = ["name", "contactNumber", "profileImage", "bio"] as const;
+
+export interface ProfileUpdate {
+  name?: string;
+  contactNumber?: string;
+  profileImage?: string;
+  bio?: string;
+  email: string;
+}
 
 @injectable()
 class UserRepository implements IUserRepository {
-  private readonly model: Model<IUser>;
-
-  constructor(
-    @inject("UserModel") model: Model<IUser>
-  ) {
-    this.model = model;
-  }
+  constructor(@inject("UserModel") private readonly model: Model<IUser>) {}
 
   async createUser(userData: Partial<IUser>): Promise<IUser> {
     try {
+      const details = userData.investorDetails;
       const newUser = new this.model({
         ...userData,
         isBlocked: false,
@@ -28,22 +32,16 @@ class UserRepository implements IUserRepository {
         interests: [],
         savedPost: [],
         isActive: true,
-
         investorDetails:
-          userData.role === "investor" && userData.investorDetails
+          userData.role === "investor" && details
             ? {
-                companyName:
-                  userData.investorDetails.companyName || "",
-                companyFounded:
-                  userData.investorDetails.companyFounded || undefined,
-                companyRegistration:
-                  userData.investorDetails.companyRegistration || undefined
+                companyName: details.companyName || "",
+                companyFounded: details.companyFounded || undefined,
+                companyRegistration: details.companyRegistration || undefined,
               }
-            : undefined
+            : undefined,
       });
-
       await newUser.save();
-
       return newUser;
     } catch (error) {
       throw new Error("Error creating user: " + error);
@@ -52,9 +50,7 @@ class UserRepository implements IUserRepository {
 
   async findByEmail(email: string): Promise<IUser | null> {
     try {
-      const user = await this.model.findOne({ email });
-
-      return user as IUser | null;
+      return (await this.model.findOne({ email })) as IUser | null;
     } catch (error) {
       throw new Error("Error finding user by email: " + error);
     }
@@ -62,8 +58,7 @@ class UserRepository implements IUserRepository {
 
   async findByContactNumber(contactNumber: string): Promise<IUser | null> {
     try {
-      const user = await this.model.findOne({ contactNumber });
-      return user as IUser | null;
+      return (await this.model.findOne({ contactNumber })) as IUser | null;
     } catch (error) {
       throw new Error("Error finding user by contact number: " + error);
     }
@@ -71,10 +66,7 @@ class UserRepository implements IUserRepository {
 
   async findUserById(id: string): Promise<IUser | null> {
     try {
-      const user = await this.model
-        .findById(id)
-        .select("-password -otp -otpExpiresAt");
-
+      const user = await this.model.findById(id).select("-password -otp -otpExpiresAt");
       return user as unknown as IUser | null;
     } catch (error) {
       throw new Error("Error finding user by ID: " + error);
@@ -89,21 +81,20 @@ class UserRepository implements IUserRepository {
     interestRefs?: Types.ObjectId[]
   ): Promise<IUser | null> {
     try {
-      const user = await this.model.findOneAndUpdate(
-        { email },
-        {
-          $addToSet: {
-            interests: { $each: interests },
-            ...(interestRefs?.length
-              ? { interestRefs: { $each: interestRefs } }
-              : {}),
+      const user = await this.model
+        .findOneAndUpdate(
+          { email },
+          {
+            $addToSet: {
+              interests: { $each: interests },
+              ...(interestRefs?.length ? { interestRefs: { $each: interestRefs } } : {}),
+            },
+            ...(profession && { profession }),
+            ...(professionRef && { professionRef }),
           },
-          ...(profession && { profession }),
-          ...(professionRef && { professionRef }),
-        },
-        { new: true }
-      ).select("-password");
-
+          { new: true }
+        )
+        .select("-password");
       return user as unknown as IUser | null;
     } catch (error) {
       console.error("Error in addInterests repository:", error);
@@ -112,49 +103,28 @@ class UserRepository implements IUserRepository {
   }
 
   async findUserByEmail(email: string): Promise<IUser | null> {
-    const user = await this.model.findOne({ email });
-
-    return user as IUser | null;
+    return (await this.model.findOne({ email })) as IUser | null;
   }
 
-  async updateData(
-    data: {
-      name?: string;
-      contactNumber?: string;
-      profileImage?: string;
-      bio?: string;
-      email: string;
-    }
-  ): Promise<IUser | null> {
+  /** Updates only the editable profile fields that were provided. */
+  async updateData(data: ProfileUpdate): Promise<IUser | null> {
     try {
-      if (!data.email) {
-        throw new Error("Email is required");
-      }
-
-      const allowedFields = [
-        "name",
-        "contactNumber",
-        "profileImage",
-        "bio"
-      ] as const;
+      if (!data.email) throw new Error("Email is required");
 
       const updateQuery: Partial<IUser> = {};
-
-      for (const field of allowedFields) {
+      for (const field of PROFILE_FIELDS) {
         if (data[field] !== undefined) {
           updateQuery[field] = data[field] as never;
         }
       }
 
-      const user = await this.model.findOneAndUpdate(
-        { email: data.email },
-        { $set: updateQuery },
-        {
-          new: true,
-          runValidators: true
-        }
-      ).select("-password");
-
+      const user = await this.model
+        .findOneAndUpdate(
+          { email: data.email },
+          { $set: updateQuery },
+          { new: true, runValidators: true }
+        )
+        .select("-password");
       return user as unknown as IUser | null;
     } catch (error) {
       console.error("Error updateData:", error);
@@ -162,52 +132,30 @@ class UserRepository implements IUserRepository {
     }
   }
 
-  async updatePassword(
-    email: string,
-    hashedPassword: string
-  ): Promise<boolean> {
-    try {
-      const user = await this.model.findOneAndUpdate(
-        { email },
-        {
-          $set: {
-            password: hashedPassword
-          }
-        },
-        {
-          new: true,
-          runValidators: true
-        }
-      );
-
-      return !!user;
-    } catch (error) {
-      console.error("Error updating password:", error);
-      return false;
-    }
+  /** Used by forgot-password once the reset code has been verified. */
+  async updatePassword(email: string, hashedPassword: string): Promise<boolean> {
+    return this.setPassword(email, hashedPassword, "Error updating password:");
   }
 
-  async changeOldPassword(
+  /** Used by change-password after the current password was checked. */
+  async changeOldPassword(email: string, hashedNewPassword: string): Promise<boolean> {
+    return this.setPassword(email, hashedNewPassword, "Error changing password:");
+  }
+
+  private async setPassword(
     email: string,
-    hashedNewPassword: string
+    hashedPassword: string,
+    errorLabel: string
   ): Promise<boolean> {
     try {
       const user = await this.model.findOneAndUpdate(
         { email },
-        {
-          $set: {
-            password: hashedNewPassword
-          }
-        },
-        {
-          new: true,
-          runValidators: true
-        }
+        { $set: { password: hashedPassword } },
+        { new: true, runValidators: true }
       );
-
       return !!user;
     } catch (error) {
-      console.error("Error changing password:", error);
+      console.error(errorLabel, error);
       return false;
     }
   }
