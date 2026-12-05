@@ -1,437 +1,51 @@
-import { inject, injectable } from "tsyringe";
 import { Request, Response } from "express";
+import { inject, injectable } from "tsyringe";
+
 import { IStoryController } from "./interface/IStoryControlller";
 import { IStoryService } from "../../services/story/interface/IStoryService";
+import { AuthError, AuthErrorCode } from "../../utils/error";
 
+const requireUserId = (req: Request): string => {
+  const id = req.user?.id;
+  if (!id) throw new AuthError(AuthErrorCode.UNAUTHENTICATED);
+  return id;
+};
 
 @injectable()
 class StoryController implements IStoryController {
-
-
-  constructor(
-    @inject("StoryService")
-    private storyService: IStoryService
-  ) {}
-
-
-
-
-  async createStory(
-    req: Request,
-    res: Response
-  ): Promise<void> {
-
-
-    try {
-
-
-      const {
-        media,
-        caption,
-        mediaType
-      } = req.body;
-
-
-
-      const authUserId = req.user?.id;
-
-
-
-      if(!authUserId){
-
-        res.status(401).json({
-          error:"Unauthorized"
-        });
-
-        return;
-
-      }
-
-
-
-
-      if(!media){
-
-        res.status(400).json({
-          error:"Media is required"
-        });
-
-        return;
-
-      }
-
-
-
-
-      const story =
-      await this.storyService.addStory(
-        String(authUserId),
-        media,
-        caption,
-        mediaType
-      );
-
-
-
-      res.status(200).json({
-
-        message:"Story created successfully",
-
-        story
-
-      });
-
-
-
-    } catch(error){
-
-
-      console.error(
-        "Controller error:",
-        error
-      );
-
-
-      res.status(500).json({
-
-        error:"Failed to create story"
-
-      });
-
-
-    }
-
-  }
-
-
-
-
-
-
-
-
-  async getUserStories(
-    req: Request,
-    res: Response
-  ): Promise<void> {
-
-
-    try {
-
-
-      const userId =
-      String(req.params.userId);
-
-
-
-      if(!userId){
-
-
-        res.status(400).json({
-
-          error:"User ID is required"
-
-        });
-
-
-        return;
-
-      }
-
-
-
-
-      const stories =
-      await this.storyService.getUserStories(
-        userId
-      );
-
-
-
-      res.status(200).json(
-        stories
-      );
-
-
-
-    } catch(error){
-
-
-      console.error(
-        "Error fetching stories:",
-        error
-      );
-
-
-
-      res.status(500).json({
-
-        error:"Failed to fetch stories"
-
-      });
-
-
-    }
-
-  }
-
-
-
-
-
-
-
-
-
-  async getFollowingUserStories(
-    req: Request,
-    res: Response
-  ): Promise<void> {
-
-
-    try {
-
-
-      const currentUserId =
-      req.user?.id;
-
-
-
-      if(!currentUserId){
-
-
-        res.status(401).json({
-
-          error:"Unauthorized"
-
-        });
-
-
-        return;
-
-      }
-
-
-
-
-      const stories =
-      await this.storyService
-      .getFollowedUsersStories(
-        String(currentUserId)
-      );
-
-
-
-      res.status(200).json(
-        stories
-      );
-
-
-
-    } catch(error){
-
-
-      console.error(
-        "Error fetching followed users stories:",
-        error
-      );
-
-
-
-      res.status(500).json({
-
-        error:"Failed to fetch followed users stories"
-
-      });
-
-
-    }
-
-  }
-
-
-
-
-
-
-
-
-
-
-  async addStoryViewers(
-    req: Request,
-    res: Response
-  ): Promise<void> {
-
-
-    try {
-
-
-      const storyId =
-      String(req.params.storyId);
-
-
-
-      const userId =
-      req.user?.id;
-
-
-
-      if(!userId){
-
-
-        res.status(401).json({
-
-          error:"Unauthorized"
-
-        });
-
-
-        return;
-
-      }
-
-
-
-
-      await this.storyService.addStoryViewers(
-
-        storyId,
-
-        String(userId)
-
-      );
-
-
-
-
-      res.status(200).json({
-
-        message:"Viewer added successfully"
-
-      });
-
-
-
-    } catch(error){
-
-
-      console.error(
-        "Error adding story viewer:",
-        error
-      );
-
-
-
-      res.status(500).json({
-
-        error:"Failed to add viewer"
-
-      });
-
-
-    }
-
-  }
-
-
-
-
-
-
-
-
-
-
-
-  async getStoryById(
-    req: Request,
-    res: Response
-  ): Promise<void> {
-
-
-    try {
-
-
-      console.log(
-        "Fetching story by id 😍"
-      );
-
-
-
-      const storyId =
-      String(req.params.storyId);
-
-
-
-      const userId =
-      req.user?.id;
-
-
-
-      if(!storyId){
-
-
-        res.status(400).json({
-
-          message:"Story ID is required"
-
-        });
-
-
-        return;
-
-      }
-
-
-
-
-      const response =
-      await this.storyService.getStoryById(
-
-        storyId,
-
-        String(userId)
-
-      );
-
-
-
-
-      res.status(200).json(
-        response
-      );
-
-
-
-    } catch(error){
-
-
-      console.error(
-
-        "Error in getStoryById controller:",
-
-        error
-
-      );
-
-
-
-      res.status(500).json({
-
-        message:"Internal server error",
-
-        error:(error as Error).message
-
-      });
-
-
-    }
-
-  }
-
-
+  constructor(@inject("StoryService") private readonly storyService: IStoryService) {}
+
+  createStory = async (req: Request, res: Response): Promise<void> => {
+    const story = await this.storyService.createStory(requireUserId(req), req.body);
+    res.status(201).json({ message: "Story published", story });
+  };
+
+  /** GET /stories/feed — grouped stories for the viewer and their connections. */
+  getStoryFeed = async (req: Request, res: Response): Promise<void> => {
+    const groups = await this.storyService.getStoryFeed(requireUserId(req));
+    res.status(200).json({ groups });
+  };
+
+  /** GET /stories/:userId/users — one user's active stories (self or a connection). */
+  getUserStories = async (req: Request, res: Response): Promise<void> => {
+    const group = await this.storyService.getUserStoryGroup(requireUserId(req), String(req.params.userId));
+    res.status(200).json({ group });
+  };
+
+  markViewed = async (req: Request, res: Response): Promise<void> => {
+    await this.storyService.markViewed(String(req.params.storyId), requireUserId(req));
+    res.status(200).json({ message: "Story viewed" });
+  };
+
+  getViewers = async (req: Request, res: Response): Promise<void> => {
+    const viewers = await this.storyService.getViewers(String(req.params.storyId), requireUserId(req));
+    res.status(200).json({ viewers });
+  };
+
+  deleteStory = async (req: Request, res: Response): Promise<void> => {
+    await this.storyService.deleteStory(String(req.params.storyId), requireUserId(req));
+    res.status(200).json({ message: "Story deleted" });
+  };
 }
-
 
 export default StoryController;

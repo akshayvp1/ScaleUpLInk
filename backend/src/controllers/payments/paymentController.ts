@@ -3,13 +3,17 @@ import { Request, Response } from "express";
 import { IPaymentController } from "./interface/IPaymentController";
 import PaymentService from "../../services/payment/paymentService";
 import stripe from "../../config/stripe";
+import Stripe from "stripe";
+import SubscriptionService from "../../services/subscription/subscriptionService";
+import { SUBSCRIPTION_PAYMENT_KIND } from "../../constants/subscription";
 
 const stripeWebhookSecret = process.env.STRIPE_WEBHOOK_SECRET as string;
 
 @injectable()
 class PaymentController implements IPaymentController {
     constructor(
-        @inject("PaymentService") private paymentService: PaymentService
+        @inject("PaymentService") private paymentService: PaymentService,
+        @inject("SubscriptionService") private subscriptionService: SubscriptionService
     ) {}
 
     createPaymentIntent = async (req: Request, res: Response): Promise<void> => {
@@ -71,7 +75,13 @@ class PaymentController implements IPaymentController {
                 stripeWebhookSecret
             );
 
-            await this.paymentService.handleWebhookEvent(event);
+            // Subscription payments have no booking; route them separately.
+            const intent = event.data.object as Stripe.PaymentIntent;
+            if (event.type.startsWith("payment_intent.") && intent?.metadata?.kind === SUBSCRIPTION_PAYMENT_KIND) {
+                await this.subscriptionService.handlePaymentIntent(intent);
+            } else {
+                await this.paymentService.handleWebhookEvent(event);
+            }
             res.status(200).json({ received: true });
         } catch (error: any) {
             console.error("Stripe Webhook Error:", error.message);

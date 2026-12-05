@@ -73,7 +73,7 @@ class NotificationRepository
 
       .populate(
         "sender",
-        "name profileImage profession"
+        "name username profileImage profession"
       )
 
       .populate(

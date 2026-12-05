@@ -1,61 +1,57 @@
-import { inject, injectable } from 'tsyringe';
-import { IStoryRepository } from './interface/IStoryRepository';
-import { IStory } from '../../interfaces/IStory';
-import mongoose, { Model } from 'mongoose';
+import { inject, injectable } from "tsyringe";
+import { Model, Types } from "mongoose";
+
+import { CreateStoryInput, IStory } from "../../interfaces/IStory";
+import { IStoryRepository, PopulatedStory } from "./interface/IStoryRepository";
 
 @injectable()
 class StoryRepository implements IStoryRepository {
-  constructor(@inject('StoryModel') private readonly storyModel: Model<IStory>) {}
+  constructor(@inject("StoryModel") private readonly storyModel: Model<IStory>) {}
 
-  async createStory(data: Partial<IStory>): Promise<IStory> {
-    return await this.storyModel.create(data);
+  async create(userId: string, input: CreateStoryInput): Promise<IStory> {
+    return this.storyModel.create({ ...input, userId: new Types.ObjectId(userId) });
   }
 
-  async findStoriesByUser(userId: mongoose.Types.ObjectId): Promise<IStory[]> {
-    return await this.storyModel.find({ userId }).sort({ createdAt: -1 }).exec();
+  /** Unexpired stories for the given users, oldest first (the order they are watched in). */
+  async findActiveByUsers(userIds: string[]): Promise<PopulatedStory[]> {
+    if (!userIds.length) return [];
+    return this.storyModel
+      .find({
+        userId: { $in: userIds.map((id) => new Types.ObjectId(id)) },
+        expiresAt: { $gt: new Date() },
+      })
+      .populate("userId", "name username profileImage isActive")
+      .sort({ createdAt: 1 })
+      .lean<PopulatedStory[]>();
   }
 
-  async getFollowedUsersStories(userIds: mongoose.Types.ObjectId[]): Promise<IStory[]> {
-    return await this.storyModel.find({ userId: { $in: userIds } })
-      .populate("userId", "name profileImage") 
-      .sort({ createdAt: -1 }) 
-      .exec();
+  async findById(storyId: string): Promise<IStory | null> {
+    return this.storyModel.findById(storyId);
   }
 
-  async addStoryViewers(storyId: string, userId: string): Promise<IStory | null> {
-    const story = await this.storyModel.findById(storyId);
-    if (!story) return null;
-
-    // Check if user has already viewed
-    if (!story.viewers.some(viewer => viewer.toString() === userId)) {
-        story.viewers.push(new mongoose.Types.ObjectId(userId));
-        await story.save();
-    }
-    return story;
+  async addViewer(storyId: string, userId: string): Promise<IStory | null> {
+    return this.storyModel.findOneAndUpdate(
+      { _id: storyId, expiresAt: { $gt: new Date() } },
+      { $addToSet: { viewers: new Types.ObjectId(userId) } },
+      { new: true }
+    );
   }
 
-  async getStoryById(storyId: string, userId?: string): Promise<IStory | null> {
-    try {
-      const story = await this.storyModel.findById(storyId)
-        .populate("userId", "name profileImage") // Populate user details
-        .exec();
-      
-      if (!story) return null;
-      
-      // If userId is provided, mark the story as viewed by this user
-      if (userId && story) {
-        // Check if user has already viewed
-        if (!story.viewers.some(viewer => viewer.toString() === userId)) {
-          story.viewers.push(new mongoose.Types.ObjectId(userId));
-          await story.save();
-        }
-      }
-      
-      return story;
-    } catch (error) {
-      console.error("Error in getStoryById:", error);
-      throw error;
-    }
+  async getViewers(storyId: string) {
+    const story = await this.storyModel
+      .findById(storyId)
+      .select("viewers")
+      .populate<{ viewers: Array<{ _id: Types.ObjectId; name: string; profileImage?: string }> }>(
+        "viewers",
+        "name username profileImage"
+      )
+      .lean();
+    return story?.viewers ?? [];
+  }
+
+  async deleteById(storyId: string): Promise<boolean> {
+    const deleted = await this.storyModel.findByIdAndDelete(storyId);
+    return Boolean(deleted);
   }
 }
 

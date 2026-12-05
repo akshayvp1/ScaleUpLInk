@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 
 import { useAppSelector } from "../../redux/hooks";
 import { socket } from "../../socket/socket";
@@ -9,7 +9,9 @@ import {
 } from "../../services/notification/notificationSound";
 
 interface SoundMessage {
+  _id?: string;
   senderId?: string;
+  groupId?: string;
 }
 
 export default function NotificationSoundListener() {
@@ -17,6 +19,10 @@ export default function NotificationSoundListener() {
   const authToken =
     useAppSelector((state) => state.auth.token) || authUser?.token || "";
   const currentUserId = authUser?._id || authUser?.id || "";
+  const selectedContactId = useAppSelector((state) => state.chat.selectedContact?._id);
+  const selectedGroupId = useAppSelector((state) => state.group.selectedGroup?._id);
+  const openRef = useRef({ contact: selectedContactId, group: selectedGroupId });
+  openRef.current = { contact: selectedContactId, group: selectedGroupId };
 
   useEffect(() => {
     const unlock = () => unlockNotificationSound();
@@ -46,17 +52,27 @@ export default function NotificationSoundListener() {
   useEffect(() => {
     if (!authToken) return;
 
-    const handleMessage = (payload?: SoundMessage) => {
-      if (!payload?.senderId || payload.senderId === currentUserId) return;
-      playNotificationSound();
+    // No sound for the conversation currently on screen (WhatsApp behaviour).
+    const isOpen = (payload: SoundMessage) =>
+      document.visibilityState === "visible" &&
+      window.location.pathname.startsWith("/chat") &&
+      (payload.groupId ? openRef.current.group === payload.groupId : openRef.current.contact === payload.senderId);
+
+    const handleDirect = (payload?: SoundMessage) => {
+      if (!payload?.senderId || payload.senderId === currentUserId || isOpen({ senderId: payload.senderId })) return;
+      void playNotificationSound(payload._id ? `msg:${payload._id}` : undefined);
+    };
+    const handleGroup = (payload?: SoundMessage) => {
+      if (!payload?.senderId || payload.senderId === currentUserId || isOpen(payload)) return;
+      void playNotificationSound(payload._id ? `msg:${payload._id}` : undefined);
     };
 
-    socket.on("receive_message", handleMessage);
-    socket.on("receive_group_message", handleMessage);
+    socket.on("receive_message", handleDirect);
+    socket.on("receive_group_message", handleGroup);
 
     return () => {
-      socket.off("receive_message", handleMessage);
-      socket.off("receive_group_message", handleMessage);
+      socket.off("receive_message", handleDirect);
+      socket.off("receive_group_message", handleGroup);
     };
   }, [authToken, currentUserId]);
 

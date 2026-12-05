@@ -1,4 +1,6 @@
 import { EventDocument, ICreateEventDTO, Ticket } from "../interfaces/IEvent";
+import { EVENT_STATUS } from "../constants/eventStatus";
+import { BadRequestError } from "./error";
 
 const EVENT_TYPES = [
   "Conference",
@@ -14,7 +16,7 @@ const TIME_PATTERN = /^([01]\d|2[0-3]):([0-5]\d)$/;
 const MAX_EVENT_DURATION_MS = 60 * 24 * 60 * 60 * 1000;
 
 function fail(message: string): never {
-  throw new Error(message);
+  throw new BadRequestError(message);
 }
 
 const toTrimmedString = (value: unknown, label: string, maxLength: number): string => {
@@ -67,6 +69,28 @@ export const getEventEndDateTime = (event: {
   return parseEventDateTime(event.endingDate, event.endingTime);
 };
 
+/**
+ * The moment an event is over: its end date + end time, or the end of the
+ * ending day when no end time was given.
+ */
+export const getEventEffectiveEnd = (event: {
+  endingDate?: Date | string;
+  endingTime?: string;
+  startDate: Date | string;
+}): Date => {
+  const endingDate = event.endingDate ?? event.startDate;
+  const precise = event.endingTime ? parseEventDateTime(endingDate, event.endingTime) : null;
+  if (precise) return precise;
+
+  const day = new Date(endingDate instanceof Date ? endingDate : String(endingDate));
+  return new Date(day.getFullYear(), day.getMonth(), day.getDate(), 23, 59, 59, 999);
+};
+
+export const hasEventEnded = (
+  event: { endingDate?: Date | string; endingTime?: string; startDate: Date | string },
+  now = new Date()
+): boolean => getEventEffectiveEnd(event).getTime() <= now.getTime();
+
 export interface BookabilityCheck {
   bookable: boolean;
   reason?: string;
@@ -79,13 +103,13 @@ export const checkEventBookable = (
   },
   now = new Date()
 ): BookabilityCheck => {
-  if (event.eventStatus === "pending") {
+  if (event.eventStatus === EVENT_STATUS.PENDING) {
     return { bookable: false, reason: "This event is not available for booking yet." };
   }
-  if (event.eventStatus === "cancelled") {
-    return { bookable: false, reason: "This event has been cancelled." };
+  if (event.eventStatus === EVENT_STATUS.CANCELLED || event.eventStatus === EVENT_STATUS.REJECTED) {
+    return { bookable: false, reason: "This event is not available." };
   }
-  if (event.eventStatus === "completed") {
+  if (event.eventStatus === EVENT_STATUS.COMPLETED) {
     return { bookable: false, reason: "This event has already ended." };
   }
 

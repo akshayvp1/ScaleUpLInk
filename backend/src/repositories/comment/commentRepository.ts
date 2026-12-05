@@ -18,12 +18,12 @@ class CommentRepository implements ICommentRepository {
 
     await Post.findByIdAndUpdate(postObjectId, { $inc: { totalComments: 1 } });
 
-    return comment.populate("userId", "name profileImage");
+    return comment.populate("userId", "name username profileImage");
   }
 
   async getCommentsForPost(postId: string): Promise<IComment[]> {
     return Comment.find({ postId: new Types.ObjectId(postId) })
-      .populate("userId", "name profileImage")
+      .populate("userId", "name username profileImage")
       .sort({ createdAt: -1 })
       .exec();
   }

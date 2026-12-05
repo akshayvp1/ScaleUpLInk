@@ -22,6 +22,7 @@ export interface Post {
   userid: string | User;
   content: string;
   media?: string[];
+  mediaType?: 'image' | 'video' | 'none';
   totalShare: number;
   totalLikes: number;
   totalComments: number;

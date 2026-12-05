@@ -1,4 +1,5 @@
 import express from 'express';
+import { requireFeature } from "../middlewares/featureGate";
 import multer from "multer";
 import container from '../config/container';
 
@@ -19,7 +20,7 @@ const investorService = container.resolve(InvestorService);
 const activeCheck = isUserActive(authService, investorService);
 
 // ================== Investor Auth Routes ==================
-investor.post('/send-otp', upload.none(), authController.register.bind(authController));
+investor.post('/send-otp', requireFeature("signups"), upload.none(), authController.register.bind(authController));
 investor.post('/resend-otp', authController.resendOtp.bind(authController));
 investor.post('/signin', authController.signIn.bind(authController));
 investor.post('/verify-otp', authController.verifyOTP.bind(authController));

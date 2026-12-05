@@ -5,7 +5,10 @@ import {
   Users,
   Calendar,
   FileText,
-  Bell,
+  Film,
+  Crown,
+  BadgeIndianRupee,
+  Settings,
 } from "lucide-react";
 import { useSelector } from "react-redux";
 import { toast } from "react-hot-toast";
@@ -66,9 +69,25 @@ const AdminDashboardLayout = () => {
       mobileVisible: true,
     },
     {
-      icon: Bell,
-      label: "Notifications",
-      path: "/dashboard/admin-dashboard/notifications",
+      icon: Film,
+      label: "Stories",
+      path: "/dashboard/admin-dashboard/stories",
+    },
+    {
+      icon: Crown,
+      label: "Plans",
+      path: "/dashboard/admin-dashboard/plans",
+    },
+    {
+      icon: BadgeIndianRupee,
+      label: "Payments",
+      path: "/dashboard/admin-dashboard/subscriptions",
+    },
+    {
+      icon: Settings,
+      label: "Settings",
+      path: "/dashboard/admin-dashboard/settings",
+      mobileVisible: true,
     },
   ];
 

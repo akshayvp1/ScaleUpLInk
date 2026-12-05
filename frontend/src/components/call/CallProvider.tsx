@@ -8,13 +8,16 @@ import {
 import { toast } from "react-hot-toast";
 
 import { useAppSelector } from "../../redux/hooks";
-import { socket } from "../../socket/socket";
+import { connectSocket, disconnectSocket, socket } from "../../socket/socket";
 import { CallContext } from "../../context/call/callContext";
 import {
   primeRingtoneAudio,
+  startRingback,
   startRingtone,
+  stopRingback,
   stopRingtone,
 } from "../../services/call/ringtone";
+import { api } from "../../utils/axiosInterceptor";
 import type {
   CallParticipant,
   CallSession,
@@ -25,7 +28,8 @@ import type {
 import IncomingCallModal from "./IncomingCallModal";
 import CallOverlay from "./CallOverlay";
 
-const ICE_SERVERS: RTCIceServer[] = [
+/** STUN defaults; TURN relays (needed on mobile networks) are loaded from the backend. */
+let iceServers: RTCIceServer[] = [
   {
     urls: [
       "stun:stun.l.google.com:19302",
@@ -36,6 +40,11 @@ const ICE_SERVERS: RTCIceServer[] = [
     urls: "stun:global.stun.twilio.com:3478",
   },
 ];
+
+/** How long a dropped peer connection may try to recover before the call ends. */
+const PEER_RECOVERY_MS = 20_000;
+/** How long to wait for the server to confirm an accepted call. */
+const JOIN_TIMEOUT_MS = 15_000;
 
 interface CallCreatedPayload {
   callId: string;
@@ -244,6 +253,7 @@ export default function CallProvider({ children }: { children: ReactNode }) {
   const activeCallRef = useRef<CallSession | null>(null);
   const incomingCallRef = useRef<IncomingCall | null>(null);
   const callIdRef = useRef<string | null>(null);
+  const connectionLostRef = useRef<((peerId: string) => void) | null>(null);
   const localStreamRef = useRef<MediaStream | null>(null);
   const peersRef = useRef<Map<string, RTCPeerConnection>>(new Map());
   const pendingIceRef = useRef<Map<string, RTCIceCandidateInit[]>>(new Map());
@@ -342,6 +352,7 @@ export default function CallProvider({ children }: { children: ReactNode }) {
 
   const cleanupCall = useCallback(() => {
     stopRingtone();
+    stopRingback();
     clearRingTimeout();
     [...peersRef.current.keys()].forEach((peerId) => closePeer(peerId));
     peersRef.current.clear();
@@ -548,7 +559,7 @@ export default function CallProvider({ children }: { children: ReactNode }) {
     const existing = peersRef.current.get(peerId);
     if (existing) return existing;
 
-    const peer = new RTCPeerConnection({ iceServers: ICE_SERVERS });
+    const peer = new RTCPeerConnection({ iceServers });
     const stream = localStreamRef.current;
     const callType = activeCallRef.current?.callType;
 
@@ -600,13 +611,32 @@ export default function CallProvider({ children }: { children: ReactNode }) {
       });
     };
 
+    let lostTimer: number | null = null;
     peer.onconnectionstatechange = () => {
-      if (peer.connectionState === "failed") {
+      const state = peer.connectionState;
+      if (state === "connected") {
+        if (lostTimer !== null) window.clearTimeout(lostTimer);
+        lostTimer = null;
+        return;
+      }
+      if (state === "failed") {
         try {
           peer.restartIce();
         } catch {
           // The call can continue with a fresh offer if needed.
         }
+      }
+      if ((state === "failed" || state === "disconnected") && lostTimer === null) {
+        // Give the network a moment to recover before giving up on this peer.
+        lostTimer = window.setTimeout(() => {
+          lostTimer = null;
+          if (peer.connectionState === "connected" || peer.connectionState === "closed") return;
+          connectionLostRef.current?.(peerId);
+        }, PEER_RECOVERY_MS);
+      }
+      if (state === "closed" && lostTimer !== null) {
+        window.clearTimeout(lostTimer);
+        lostTimer = null;
       }
     };
 
@@ -983,6 +1013,7 @@ export default function CallProvider({ children }: { children: ReactNode }) {
 
       callIdRef.current = callId;
       commitCall(session);
+      startRingback();
 
       socket.emit("call_start", {
         callId,
@@ -1093,6 +1124,17 @@ export default function CallProvider({ children }: { children: ReactNode }) {
     commitCall(session);
     commitIncomingCall(null);
     socket.emit("call_accept", { callId: incoming.callId });
+
+    // If the call ended or was answered on another device, the server stays
+    // silent; don't leave the microphone/camera open on a dead call.
+    clearRingTimeout();
+    ringTimeoutRef.current = window.setTimeout(() => {
+      const call = activeCallRef.current;
+      if (call?.callId === incoming.callId && call.status === "connecting") {
+        toast.error("Couldn't join the call. It may have already ended.");
+        cleanupCall();
+      }
+    }, JOIN_TIMEOUT_MS);
   }, [
     acquireLocalStream,
     commitCall,
@@ -1187,23 +1229,40 @@ export default function CallProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!authToken) {
       cleanupCall();
-      if (socket.connected) {
-        socket.disconnect();
-      }
+      disconnectSocket();
       return;
     }
-
-    const previousToken = (socket.auth as { token?: string } | undefined)
-      ?.token;
-    socket.auth = { token: authToken };
-
-    if (!socket.connected) {
-      socket.connect();
-    } else if (previousToken && previousToken !== authToken) {
-      socket.disconnect();
-      socket.connect();
-    }
+    connectSocket(authToken);
   }, [authToken, cleanupCall]);
+
+  // Pick up TURN relays configured on the backend (once per sign-in).
+  const signedIn = Boolean(authToken);
+  useEffect(() => {
+    if (!signedIn) return;
+    api.shared
+      .get<{ iceServers?: RTCIceServer[] }>("/rtc/ice-servers")
+      .then(({ data }) => {
+        if (Array.isArray(data.iceServers) && data.iceServers.length) iceServers = data.iceServers;
+      })
+      .catch(() => {
+        // Keep the STUN defaults.
+      });
+  }, [signedIn]);
+
+  // A peer that can't reconnect: end 1:1 calls, drop just that peer in groups.
+  useEffect(() => {
+    connectionLostRef.current = (peerId: string) => {
+      const call = activeCallRef.current;
+      if (!call) return;
+      if (!call.isGroup) {
+        toast.error("Call connection lost.");
+        socket.emit("call_end", { callId: call.callId });
+        cleanupCall();
+        return;
+      }
+      closePeer(peerId);
+    };
+  }, [cleanupCall, closePeer]);
 
   useEffect(() => {
     primeRingtoneAudio();
@@ -1291,6 +1350,7 @@ export default function CallProvider({ children }: { children: ReactNode }) {
       if (payload.callId !== callIdRef.current) return;
 
       clearRingTimeout();
+      stopRingback();
 
       updateActiveCall((call) => {
         const exists = call.participants.some(
@@ -1433,6 +1493,23 @@ export default function CallProvider({ children }: { children: ReactNode }) {
       void handleIceCandidate(payload);
     }
 
+    function onCallHandledElsewhere(payload: { callId: string; action: "accepted" | "declined" }) {
+      if (incomingCallRef.current?.callId !== payload.callId) return;
+      stopRingtone();
+      commitIncomingCall(null);
+      clearRingTimeout();
+    }
+
+    // Losing the socket means signalling is gone; end the call cleanly instead
+    // of leaving a frozen "active" screen.
+    function onSocketDisconnect() {
+      if (!activeCallRef.current && !incomingCallRef.current) return;
+      if (activeCallRef.current) toast.error("Connection lost. The call has ended.");
+      cleanupCall();
+    }
+
+    socket.on("call_handled_elsewhere", onCallHandledElsewhere);
+    socket.on("disconnect", onSocketDisconnect);
     socket.on("call_created", onCallCreated);
     socket.on("call_incoming", onCallIncoming);
     socket.on("call_joined", onCallJoined);
@@ -1449,6 +1526,8 @@ export default function CallProvider({ children }: { children: ReactNode }) {
     socket.on("webrtc_ice_candidate", onWebRtcIceCandidate);
 
     return () => {
+      socket.off("call_handled_elsewhere", onCallHandledElsewhere);
+      socket.off("disconnect", onSocketDisconnect);
       socket.off("call_created", onCallCreated);
       socket.off("call_incoming", onCallIncoming);
       socket.off("call_joined", onCallJoined);

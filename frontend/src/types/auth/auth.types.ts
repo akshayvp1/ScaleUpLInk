@@ -8,6 +8,8 @@ export enum UserRole {
     _id?: string;
     id?: string;
     name?: string | null;
+    /** Unique handle, shown as @username. */
+    username?: string;
     email: string;
     password?: string;
     role?: UserRole | null;

@@ -1,5 +1,5 @@
 // Chat.tsx
-import { useState, useRef, useEffect } from "react";
+import { Fragment, useState, useRef, useEffect } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "react-hot-toast";
 import {
@@ -29,6 +29,8 @@ import {
   setSelectedContact,
   setMessages,
   addMessage,
+  prependMessages,
+  removeMessage,
   replaceMessage,
   markMessageError,
   markMessagesSeen,
@@ -51,11 +53,16 @@ import type {
 } from "../../types/chat/types";
 import chatService from "../../services/chat/chatService";
 import groupService from "../../services/chat/groupService";
-import { socket } from "../../socket/socket";
+import { connectSocket, socket } from "../../socket/socket";
 import { useCall } from "../../context/call/callContext";
 import GroupChat from "../chat/GroupChat";
 import CreateGroupModal from "../../components/chat/CreateGroupModal";
 import ContactInfoModal from "./ContactInfoModal";
+import aiService from "../../services/ai/aiService";
+import { useAiFeature } from "../../hooks/useAiFeature";
+import { createTempId, DateDivider, LoadEarlierButton, MessageListSkeleton, SEND_TIMEOUT_MS, startsNewDay } from "./chatUi";
+
+type OutgoingPayload = Omit<Partial<ChatMessage>, "_id" | "tempId" | "senderId" | "receiverId">;
 
 const BRAND_COLOR = "var(--primary)";
 
@@ -173,6 +180,41 @@ export default function Chat() {
   const [isTyping, setIsTyping] = useState(false);
   const [showCreateGroup, setShowCreateGroup] = useState(false);
   const [showContactInfo, setShowContactInfo] = useState(false);
+  const [hasMore, setHasMore] = useState(false);
+  const [loadingEarlier, setLoadingEarlier] = useState(false);
+  const [loadingHistory, setLoadingHistory] = useState(false);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const skipAutoScrollRef = useRef(false);
+  const outboxRef = useRef(new Map<string, OutgoingPayload & { receiverId: string }>());
+  const smartRepliesOn = useAiFeature("smartReplies");
+  const [suggestions, setSuggestions] = useState<string[]>([]);
+  const messagesRef = useRef(messages);
+  messagesRef.current = messages;
+  const lastMessage = messages[messages.length - 1];
+
+  // AI quick replies for the latest incoming text message.
+  useEffect(() => {
+    setSuggestions([]);
+    if (!smartRepliesOn || !lastMessage || lastMessage.senderId === currentUserId) return;
+    if ((lastMessage.type ?? "text") !== "text" || lastMessage.status === "sending") return;
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      const transcript = messagesRef.current
+        .filter((m) => (m.type ?? "text") === "text" && m.text)
+        .slice(-8)
+        .map((m) => ({ fromMe: m.senderId === currentUserId, text: m.text }));
+      aiService
+        .smartReplies(transcript, controller.signal)
+        .then((replies) => {
+          if (!controller.signal.aborted) setSuggestions(replies.slice(0, 3));
+        })
+        .catch(() => undefined);
+    }, 700);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [lastMessage?._id, lastMessage?.senderId, lastMessage?.type, lastMessage?.status, smartRepliesOn, currentUserId]);
 
   const typingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -205,6 +247,11 @@ export default function Chat() {
   }, [selectedContact?._id, selectedGroup?._id, dispatch]);
 
   useEffect(() => {
+    // Loading older history keeps the reader where they were.
+    if (skipAutoScrollRef.current) {
+      skipAutoScrollRef.current = false;
+      return;
+    }
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
 
@@ -275,11 +322,20 @@ export default function Chat() {
   // Fetch DM messages
   useEffect(() => {
     if (!selectedContact) return;
+    // Switching conversations quickly must not show the previous chat's
+    // history: stale responses are aborted and ignored.
+    const controller = new AbortController();
+    dispatch(setMessages([]));
+    setHasMore(false);
+    setLoadingHistory(true);
 
     async function fetchMessages() {
       if (!selectedContact) return;
-      const res = await chatService.getMessages(selectedContact._id);
+      const res = await chatService.getMessages(selectedContact._id, undefined, controller.signal);
+      if (controller.signal.aborted) return;
+      setLoadingHistory(false);
       if (res.success && res.data) {
+        setHasMore(Boolean(res.hasMore));
         const loaded: ChatMessage[] = res.data.map((m) => ({
           ...m,
           status: "sent" as const,
@@ -301,22 +357,34 @@ export default function Chat() {
       }
     }
     fetchMessages();
+    return () => controller.abort();
   }, [selectedContact?._id, dispatch]);
+
+  async function loadEarlier() {
+    const oldest = messages.find((m) => !m.tempId || m.status === "sent");
+    if (!selectedContact || !oldest || loadingEarlier) return;
+    setLoadingEarlier(true);
+    const container = scrollRef.current;
+    const previousHeight = container?.scrollHeight ?? 0;
+    const res = await chatService.getMessages(selectedContact._id, oldest.createdAt);
+    setLoadingEarlier(false);
+    if (!res.success || !res.data) {
+      toast.error("Couldn't load earlier messages");
+      return;
+    }
+    setHasMore(Boolean(res.hasMore));
+    skipAutoScrollRef.current = true;
+    dispatch(prependMessages(res.data.map((m) => ({ ...m, status: "sent" as const }))));
+    requestAnimationFrame(() => {
+      if (container) container.scrollTop = container.scrollHeight - previousHeight;
+    });
+  }
 
   // Socket
   useEffect(() => {
     if (!currentUserId || !authToken) return;
 
-    const previousToken = (socket.auth as { token?: string } | undefined)
-      ?.token;
-    socket.auth = { token: authToken };
-
-    if (!socket.connected) {
-      socket.connect();
-    } else if (previousToken && previousToken !== authToken) {
-      socket.disconnect();
-      socket.connect();
-    }
+    connectSocket(authToken);
 
     function onMessageSent(payload: ChatMessage) {
       dispatch(replaceMessage({ ...payload, status: "sent" }));
@@ -463,22 +531,10 @@ export default function Chat() {
     }
   }
 
-  function emitMessage(payload: {
-    
-    text?: string;
-    type?: ChatMessage["type"];
-    fileUrl?: string;
-    fileName?: string;
-    fileSize?: number;
-    mimeType?: string;
-    postId?: string;
-    postContent?: string;
-    postMedia?: string;
-    postAuthorName?: string;
-  }) {
+  function emitMessage(payload: OutgoingPayload) {
     if (!selectedContact || !currentUserId) return;
 
-    const tempId = `temp_${Date.now()}`;
+    const tempId = createTempId();
     const text = payload.text ?? "";
 
     const optimistic: ChatMessage = {
@@ -492,6 +548,7 @@ export default function Chat() {
       fileName: payload.fileName,
       fileSize: payload.fileSize,
       mimeType: payload.mimeType,
+      duration: payload.duration,
       postId: payload.postId,
       postContent: payload.postContent,
       postMedia: payload.postMedia,
@@ -502,12 +559,27 @@ export default function Chat() {
     };
 
     dispatch(addMessage(optimistic));
+    outboxRef.current.set(tempId, { ...payload, receiverId: selectedContact._id });
     socket.emit("send_message", {
       receiverId: selectedContact._id,
       tempId,
       ...payload,
       text,
     });
+    // No acknowledgement in time (offline, server hiccup): show "Failed" with retry.
+    window.setTimeout(() => dispatch(markMessageError(tempId)), SEND_TIMEOUT_MS);
+  }
+
+  function retryMessage(message: ChatMessage) {
+    const tempId = message.tempId ?? message._id;
+    const payload = outboxRef.current.get(tempId);
+    dispatch(removeMessage(tempId));
+    outboxRef.current.delete(tempId);
+    if (payload && payload.receiverId === selectedContact?._id) {
+      const { receiverId: _receiverId, ...rest } = payload;
+      void _receiverId;
+      emitMessage(rest);
+    }
   }
 
   function sendMessage() {
@@ -533,6 +605,7 @@ export default function Chat() {
       fileName: payload.fileName,
       fileSize: payload.fileSize,
       mimeType: payload.mimeType,
+      duration: payload.duration,
     });
   }
 
@@ -634,7 +707,7 @@ export default function Chat() {
                   {user.name}
                 </p>
                 <p className="truncate text-xs text-muted-foreground">
-                  {user.profession || "Member"}
+                  {[user.username ? `@${user.username}` : "", user.profession || (user.username ? "" : "Member")].filter(Boolean).join(" · ")}
                 </p>
               </div>
               {(user.unreadCount ?? 0) > 0 && (
@@ -788,13 +861,17 @@ export default function Chat() {
             </div>
 
             {/* Messages - Scrollable */}
-            <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain px-3 py-4 sm:px-4">
-              {messages.length > 0 ? (
-                messages.map((message) => {
+            <div ref={scrollRef} className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto overscroll-contain px-3 py-4 sm:px-4">
+              {hasMore && messages.length > 0 && <LoadEarlierButton loading={loadingEarlier} onClick={() => void loadEarlier()} />}
+              {loadingHistory && messages.length === 0 ? (
+                <MessageListSkeleton />
+              ) : messages.length > 0 ? (
+                messages.map((message, index) => {
                   const isMe = message.senderId === currentUserId;
                   return (
+                    <Fragment key={message._id}>
+                    {startsNewDay(messages[index - 1]?.createdAt, message.createdAt) && <DateDivider iso={message.createdAt} />}
                     <div
-                      key={message._id}
                       className={`flex ${
                         isMe ? "justify-end" : "justify-start"
                       }`}
@@ -852,14 +929,19 @@ export default function Chat() {
                               )}
                             </span>
                           )}
-                          {message.status === "error" && (
-                            <span className="text-[10px] text-destructive ml-1">
-                              Failed
-                            </span>
-                          )}
                         </div>
                       </div>
                     </div>
+                    {message.status === "error" && (
+                      <button
+                        type="button"
+                        onClick={() => retryMessage(message)}
+                        className="-mt-1 self-end text-[11px] font-medium text-destructive hover:underline"
+                      >
+                        Not sent · Tap to retry
+                      </button>
+                    )}
+                    </Fragment>
                   );
                 })
               ) : (
@@ -886,7 +968,12 @@ export default function Chat() {
               onSendSticker={sendSticker}
               onSendAttachment={sendAttachment}
               onSendPost={sendPost}
-              placeholder="Type a message..."
+              suggestions={newMessage ? undefined : suggestions}
+              onPickSuggestion={(text) => {
+                setNewMessage(text);
+                setSuggestions([]);
+              }}
+              placeholder="Message"
             />
           </div>
         )}

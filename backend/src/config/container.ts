@@ -66,6 +66,27 @@ import ConnectionController from "../controllers/connection/connectionController
 import ConnectionService from "../services/connection/connectionService";
 import ConnectionRepository from "../repositories/connection/connectionRepository";
 import ConnectionModel from "../models/connectionModel";
+import SubscriptionRepository from "../repositories/subscription/subscriptionRepository";
+import SubscriptionService from "../services/subscription/subscriptionService";
+import SubscriptionController from "../controllers/subscription/subscriptionController";
+
+
+import PlatformRepository from "../repositories/platform/platformRepository";
+import SettingsService from "../services/platform/settingsService";
+import PlatformController from "../controllers/platform/platformController";
+import AiService from "../services/ai/aiService";
+import AiController from "../controllers/ai/aiController";
+
+// Settings are cached in memory, so every consumer must share one instance.
+container.registerSingleton("PlatformRepository", PlatformRepository);
+container.registerSingleton("SettingsService", SettingsService);
+container.register("PlatformController", { useClass: PlatformController });
+container.register("AiService", { useClass: AiService });
+container.register("AiController", { useClass: AiController });
+
+container.register("SubscriptionRepository", { useClass: SubscriptionRepository });
+container.register("SubscriptionService", { useClass: SubscriptionService });
+container.register("SubscriptionController", { useClass: SubscriptionController });
 
 // Register models (concrete values)
 container.register("ConnectionModel", {

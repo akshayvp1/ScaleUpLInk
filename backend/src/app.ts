@@ -9,12 +9,16 @@ import { Server } from "socket.io";
 import fullRouter from "./routes/router";
 import payment from "./routes/paymentRouter";
 import { corsOptions } from "./config/cors";
-import "./config/container";
+import container from "./config/container";
+import type SettingsService from "./services/platform/settingsService";
+import { backfillUsernames } from "./utils/username";
 import {
     connectToDatabase,
     disconnectFromDatabase,
 } from "./config/database";
 import { startSeatHoldCleanupJob } from "./jobs/releaseExpiredSeatHolds";
+import { startEventCompletionJob } from "./jobs/completeEndedEvents";
+import { errorHandler, notFoundHandler } from "./middlewares/errorHandler";
 import { initializeSocket } from "./socket/socket";
 import { seedOnboardingCatalogs } from "./utils/onboardingCatalog";
 
@@ -35,7 +39,7 @@ const PORT = process.env.PORT || 4040;
 // Middlewares
 app.use(cors(corsOptions));
 
-app.use(morgan("dev"));
+app.use(morgan(process.env.NODE_ENV === "production" ? "combined" : "dev"));
 
 // Stripe webhook (must come before express.json())
 app.use(
@@ -72,15 +76,22 @@ app.get("/", (_req, res) => {
   });
 });
 
+// Must stay after every route.
+app.use(notFoundHandler);
+app.use(errorHandler);
+
 // Start server only after MongoDB is reachable so background jobs and socket
 // handlers never issue queries against an unconnected/incorrect database.
 const startServer = async () => {
     try {
         await connectToDatabase();
         await seedOnboardingCatalogs();
+        await container.resolve<SettingsService>("SettingsService").ensureSeeded();
+        await backfillUsernames();
 
         initializeSocket(io);
         startSeatHoldCleanupJob();
+        startEventCompletionJob();
 
         server.listen(PORT, () => {
             console.log(`[server] Listening on http://localhost:${PORT}`);

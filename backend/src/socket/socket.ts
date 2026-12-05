@@ -20,6 +20,8 @@ interface ActiveCallSession {
   groupName?: string;
   callerId: string;
   participants: Map<string, string>;
+  /** userId → socket id the participant joined from (a user may have several tabs). */
+  participantSockets: Map<string, string>;
   invitees: Map<string, string>;
   createdAt: number;
 }
@@ -33,6 +35,7 @@ export const initializeSocket = (io: Server) => {
   // user's ability to send a message/start a call.
   const localOnlineSockets = new Map<string, number>();
   const REDIS_TIMEOUT_MS = 1500;
+  const PRESENCE_TTL_SECONDS = 120;
 
   const markUserOnline = (userId: string): void => {
     localOnlineSockets.set(userId, (localOnlineSockets.get(userId) ?? 0) + 1);
@@ -178,8 +181,9 @@ export const initializeSocket = (io: Server) => {
           redisClient.set(`socket:${userId}`, socket.id),
           "OK"
         );
+        // Expiring key: if the server crashes, users don't stay "online" forever.
         await withRedisTimeout(
-          redisClient.set(`online:${userId}`, "1"),
+          redisClient.set(`online:${userId}`, "1", { EX: PRESENCE_TTL_SECONDS }),
           "OK"
         );
 
@@ -188,6 +192,10 @@ export const initializeSocket = (io: Server) => {
         console.error("Redis online status error:", error);
       }
     })();
+
+    const presenceHeartbeat = setInterval(() => {
+      void withRedisTimeout(redisClient.set(`online:${userId}`, "1", { EX: PRESENCE_TTL_SECONDS }), "OK");
+    }, (PRESENCE_TTL_SECONDS * 1000) / 2);
 
     void (async () => {
       try {
@@ -261,6 +269,7 @@ export const initializeSocket = (io: Server) => {
             fileName: data.fileName,
             fileSize: data.fileSize,
             mimeType: data.mimeType,
+            duration: data.duration,
             postId: data.postId,
             eventId: data.eventId,
           });
@@ -276,6 +285,7 @@ export const initializeSocket = (io: Server) => {
             fileName: saved.fileName,
             fileSize: saved.fileSize,
             mimeType: saved.mimeType,
+            duration: saved.duration,
             postId: saved.postId,
             postContent: saved.postContent,
             postMedia: saved.postMedia,
@@ -414,6 +424,7 @@ export const initializeSocket = (io: Server) => {
               fileName: data.fileName,
               fileSize: data.fileSize,
               mimeType: data.mimeType,
+              duration: data.duration,
               postId: data.postId,
               eventId: data.eventId,
             }
@@ -432,6 +443,7 @@ export const initializeSocket = (io: Server) => {
             fileName: saved.fileName,
             fileSize: saved.fileSize,
             mimeType: saved.mimeType,
+            duration: saved.duration,
             postId: saved.postId,
             postContent: saved.postContent,
             postMedia: saved.postMedia,
@@ -717,6 +729,7 @@ export const initializeSocket = (io: Server) => {
             groupName,
             callerId: userId,
             participants: new Map([[userId, userName]]),
+            participantSockets: new Map([[userId, socket.id]]),
             invitees: new Map(
               onlineTargetIds.map((targetId) => [
                 targetId,
@@ -778,6 +791,10 @@ export const initializeSocket = (io: Server) => {
 
         call.invitees.delete(userId);
         call.participants.set(userId, userName);
+        call.participantSockets.set(userId, socket.id);
+
+        // Stop the ringing in this user's other tabs/devices.
+        socket.to(userId).emit("call_handled_elsewhere", { callId: call.callId, action: "accepted" });
 
         const existingParticipants = [...call.participants.entries()]
           .filter(([participantId]) => participantId !== userId)
@@ -812,6 +829,7 @@ export const initializeSocket = (io: Server) => {
         if (!call || !call.invitees.has(userId)) return;
 
         call.invitees.delete(userId);
+        socket.to(userId).emit("call_handled_elsewhere", { callId: call.callId, action: "declined" });
 
         emitToCallMembers(
           call,
@@ -873,6 +891,7 @@ export const initializeSocket = (io: Server) => {
         if (!call) return;
 
         call.participants.delete(userId);
+        call.participantSockets.delete(userId);
         call.invitees.delete(userId);
 
         emitToCallMembers(
@@ -1021,19 +1040,23 @@ export const initializeSocket = (io: Server) => {
 
     socket.on("disconnect", async () => {
       console.log(`❌ User disconnected: ${userId}`);
+      clearInterval(presenceHeartbeat);
       markUserOffline(userId);
       const stillOnline = isUserLocallyOnline(userId);
 
       for (const [callId, call] of activeCalls) {
-        if (
-          !call.participants.has(userId) &&
-          !call.invitees.has(userId)
-        ) {
-          continue;
-        }
+        // A participant only leaves when the tab that joined the call goes
+        // away; an invitee stays invited while any of their tabs is open.
+        const leftAsParticipant =
+          call.participants.has(userId) && call.participantSockets.get(userId) === socket.id;
+        const leftAsInvitee = call.invitees.has(userId) && !stillOnline;
+        if (!leftAsParticipant && !leftAsInvitee) continue;
 
-        call.participants.delete(userId);
-        call.invitees.delete(userId);
+        if (leftAsParticipant) {
+          call.participants.delete(userId);
+          call.participantSockets.delete(userId);
+        }
+        if (leftAsInvitee) call.invitees.delete(userId);
 
         emitToCallMembers(
           call,

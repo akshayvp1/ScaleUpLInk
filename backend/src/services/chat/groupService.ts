@@ -165,10 +165,14 @@ class GroupService implements IGroupService {
     return await this.groupRepository.saveGroupMessage(groupId, senderId, payload);
   }
 
-  async getGroupMessages(groupId: string, requesterId: string): Promise<IGroupMessage[]> {
+  async getGroupMessages(
+    groupId: string,
+    requesterId: string,
+    page?: { before?: Date; limit: number }
+  ): Promise<IGroupMessage[]> {
     this.assertValidObjectId(groupId, "group id");
     await this.assertMember(groupId, requesterId);
-    return await this.groupRepository.getGroupMessages(groupId);
+    return await this.groupRepository.getGroupMessages(groupId, page);
   }
 
   async getGroupMemberIds(groupId: string, requesterId: string): Promise<string[]> {

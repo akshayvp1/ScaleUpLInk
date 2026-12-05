@@ -1,34 +1,27 @@
 import { useState } from "react";
+import { usePlatformSettings } from "../../context/PlatformSettingsContext";
+import { AnnouncementBanner } from "../common/AnnouncementBanner";
 import { useNavigate } from "react-router-dom";
-import {
-  Home,
-  Rss,
-  Calendar,
-  MessageSquare,
-  PlusCircle,
-  Newspaper,
-  Bell,
-  Users,
-  Briefcase,
-} from "lucide-react";
-import { useSelector } from "react-redux";
+import { Bell, Briefcase, Calendar, Crown, Home, MessageSquare, Newspaper, PlusCircle, Rss, Search, User } from "lucide-react";
 import { toast } from "react-hot-toast";
 
 import { AppShell } from "./AppShell";
 import type { AppNavItem } from "./AppSidebar";
-import CreatePostModal from "../basics/createPostModal";
+import { CreatePostDialog } from "../feed/CreatePostDialog";
+import AiAssistant from "../ai/AiAssistant";
 import NotificationBell from "../basics/NotificationBell";
 import { ModeToggle } from "../mode-toggle";
 import authService from "../../services/user/authService";
-import { RootState } from "../../redux/app/store";
+import { useCurrentUser } from "../../hooks/useCurrentUser";
 
+/** Layout for signed-in entrepreneurs and investors. */
 const DashboardLayout = () => {
   const navigate = useNavigate();
-  const user = useSelector(
-    (state: RootState) => state.auth.user ?? state.tempUser.tempUser
-  );
+  const user = useCurrentUser();
   const [showCreatePost, setShowCreatePost] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
+
+  const { settings } = usePlatformSettings();
 
   const handleLogout = async () => {
     setIsLoggingOut(true);
@@ -36,46 +29,40 @@ const DashboardLayout = () => {
       await authService.logout();
       localStorage.clear();
       navigate("/signin");
-      toast.success("Successfully signed out!", {
-        duration: 3000,
-        position: "top-right",
-      });
+      toast.success("Signed out");
     } catch (error) {
       console.error("Logout failed:", error);
+      toast.error("Couldn't sign out. Please try again.");
     } finally {
       setIsLoggingOut(false);
     }
   };
 
+  // `mobileVisible` items form the bottom tab bar on phones (max 5);
+  // everything is still reachable from the menu drawer.
   const navigationItems: AppNavItem[] = [
     { icon: Home, label: "Home", path: "/home", mobileVisible: true },
+    { icon: Search, label: "Search", path: "/search", mobileVisible: true },
+    { icon: Rss, label: "Feed", path: "/feeds" },
     { icon: Briefcase, label: "Investors", path: "/investors" },
-    {
-      icon: PlusCircle,
-      label: "Create",
-      path: "/create",
-      mobileVisible: true,
-      onClick: () => setShowCreatePost(true),
-    },
-    {
-      icon: Bell,
-      label: "Notifications",
-      path: "/notification",
-      mobileVisible: true,
-    },
-    { icon: Users, label: "Profile", path: "/profile", mobileVisible: true },
-    { icon: Rss, label: "Feeds", path: "/feeds" },
     { icon: Calendar, label: "Events", path: "/events" },
-    { icon: MessageSquare, label: "Message", path: "/chat" },
-    { icon: Newspaper, label: "News", path: "/news" },
+    { icon: PlusCircle, label: "Create", path: "/create", mobileVisible: true, onClick: () => setShowCreatePost(true) },
+    { icon: MessageSquare, label: "Messages", path: "/chat", mobileVisible: true },
+    { icon: Bell, label: "Notifications", path: "/notification" },
+    ...(settings.features.news ? [{ icon: Newspaper, label: "News", path: "/news" }] : []),
+    { icon: User, label: "Profile", path: "/profile", mobileVisible: true },
+    ...(user.role === "investor" || !settings.subscription.enabled
+      ? []
+      : [{ icon: Crown, label: "Premium", path: "/subscription" }]),
   ];
 
   return (
     <AppShell
       brandShort="SUL"
-      brandTitle="ScaleUpLink"
+      brandTitle={settings.general.siteName}
+      banner={<AnnouncementBanner text={settings.general.announcement} />}
       navItems={navigationItems}
-      user={user}
+      user={{ name: user.name, email: user.email, role: user.role ?? undefined, profileImage: user.profileImage }}
       onLogout={handleLogout}
       loggingOut={isLoggingOut}
       profilePath="/profile"
@@ -86,11 +73,8 @@ const DashboardLayout = () => {
         </>
       }
     >
-      {showCreatePost && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-sm">
-          <CreatePostModal onClose={() => setShowCreatePost(false)} />
-        </div>
-      )}
+      <CreatePostDialog open={showCreatePost} onOpenChange={setShowCreatePost} />
+      <AiAssistant />
     </AppShell>
   );
 };

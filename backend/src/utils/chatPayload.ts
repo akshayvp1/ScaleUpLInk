@@ -8,6 +8,7 @@ const ALLOWED_TYPES: ChatMessageType[] = [
   "text",
   "image",
   "video",
+  "audio",
   "file",
   "sticker",
   "post",
@@ -71,12 +72,10 @@ export const normalizeChatPayload = (
     throw new Error("Attachment is required");
   }
 
-  if (!/^(https?:\/\/|data:)/i.test(fileUrl)) {
+  // Attachments are uploaded to storage first; only their https URL travels
+  // through the socket and into MongoDB (no base64 blobs in documents).
+  if (!/^https:\/\//i.test(fileUrl) || fileUrl.length > 2048) {
     throw new Error("Invalid attachment");
-  }
-
-  if (fileUrl.length > 8_000_000) {
-    throw new Error("Attachment is too large");
   }
 
   return {
@@ -89,5 +88,9 @@ export const normalizeChatPayload = (
         ? raw.fileSize
         : undefined,
     mimeType: raw.mimeType?.slice(0, 120),
+    duration:
+      typeof raw.duration === "number" && Number.isFinite(raw.duration) && raw.duration >= 0
+        ? Math.round(raw.duration * 10) / 10
+        : undefined,
   };
 };

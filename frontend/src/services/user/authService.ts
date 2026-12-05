@@ -4,6 +4,18 @@ import { signIn, signOut, updateUser } from "../../redux/features/auth/authSlice
 import { setTempUser } from "../../redux/features/auth/tempSlice";
 import { IUser, UserRole } from "../../types/auth/auth.types";
 import axios from "axios";
+import { clearChat } from "../../redux/features/chat/chatSlice";
+import { clearGroupChat } from "../../redux/features/chat/groupSlice";
+import { teardownPushNotifications } from "../notification/pushClient";
+import { disconnectSocket } from "../../socket/socket";
+
+/** Local clean-up shared by every sign-out path: push device, socket, cached chats. */
+async function cleanUpSession() {
+  await teardownPushNotifications().catch(() => undefined);
+  disconnectSocket();
+  store.dispatch(clearChat());
+  store.dispatch(clearGroupChat());
+}
 
 interface RegisterCredentials {
   name: string;
@@ -130,6 +142,7 @@ class AuthServiceEntrepreneur implements IAuthServiceEntrepreneur {
 
   async logout(): Promise<void> {
     try {
+      await cleanUpSession();
       await api.shared.post("/auth/signout");
       store.dispatch(signOut());
     } catch (error) {
@@ -346,6 +359,7 @@ async verifyGoogleToken(credential: string): Promise<GoogleSignInResult> {
 
   async signOut(role: "entrepreneur" | "investor"): Promise<void> {
     try {
+      await cleanUpSession();
       await api[role].post("/logout");
       store.dispatch(signOut());
     } catch (error: unknown) {

@@ -1,5 +1,6 @@
-import mongoose, { Schema, model } from "mongoose";
+import mongoose, { Model, Schema, model } from "mongoose";
 import { IUser } from "../interfaces/IUser";
+import { generateUniqueUsername, usernameBase, USERNAME_PATTERN } from "../utils/username";
 
 const UserSchema: Schema = new Schema<IUser>(
   {
@@ -15,10 +16,24 @@ const UserSchema: Schema = new Schema<IUser>(
     profileImage: { type: String },
     bio: { type: String },
     isPremium: { type: Boolean, default: false },
+    subscription: {
+      plan: { type: String, default: "free" },
+      planName: { type: String },
+      startedAt: { type: Date },
+      currentPeriodEnd: { type: Date },
+    },
     walletId: { type: mongoose.Schema.Types.ObjectId, ref: "Wallet" },
     eventId: { type: mongoose.Schema.Types.ObjectId, ref: "Event" },
     createdAt: { type: Date, default: Date.now },
     name: { type: String, required: true },
+    username: {
+      type: String,
+      unique: true,
+      sparse: true,
+      lowercase: true,
+      trim: true,
+      match: USERNAME_PATTERN,
+    },
     updatedAt: { type: Date, default: Date.now },
     role: { type: String, enum: ["entrepreneur", "investor", "admin"], required: false },
     investorDetails: {
@@ -40,6 +55,23 @@ const UserSchema: Schema = new Schema<IUser>(
 );
 
 UserSchema.index({ role: 1, isActive: 1 });
+// Text-ish lookups for search; usernames are already indexed by `unique`.
+UserSchema.index({ name: 1 });
+
+// Every new account gets a unique handle automatically; users can change it later.
+UserSchema.pre("validate", async function assignUsername(next) {
+  try {
+    if (this.username) return next();
+    this.username = await generateUniqueUsername(
+      this.constructor as unknown as Model<{ username?: string }>,
+      usernameBase(this.get("name") as string, this.get("email") as string),
+      this._id
+    );
+    next();
+  } catch (error) {
+    next(error as Error);
+  }
+});
 
 const UserModel = model<IUser>("User", UserSchema);
 

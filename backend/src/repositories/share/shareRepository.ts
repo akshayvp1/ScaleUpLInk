@@ -24,7 +24,7 @@ class ShareRepository implements IShareRepository {
 
   async getShareDetails(postId: string, sharedBy?: string) {
     const post = await Post.findById(postId)
-      .populate("userid", "name profileImage")
+      .populate("userid", "name username profileImage")
       .select("content media userid totalShare totalLikes createdAt")
       .lean()
       .exec();
@@ -32,8 +32,8 @@ class ShareRepository implements IShareRepository {
     if (!post) return null;
 
     const shareEntry = sharedBy
-      ? await Share.findOne({ postId, userId: sharedBy }).populate("userId", "name profileImage")
-      : await Share.findOne({ postId }).sort({ sharedAt: -1 }).populate("userId", "name profileImage");
+      ? await Share.findOne({ postId, userId: sharedBy }).populate("userId", "name username profileImage")
+      : await Share.findOne({ postId }).sort({ sharedAt: -1 }).populate("userId", "name username profileImage");
 
     const totalShareCount = await Share.countDocuments({ postId });
 

@@ -156,16 +156,11 @@ export const connectSocket = (token: string | null | undefined): void => {
     return;
   }
 
-  const tokenChanged = currentToken !== token;
+  // The server authenticates once per connection. A refreshed access token
+  // is only needed for the next (re)connect, so never drop a live socket for
+  // it — doing so used to end active calls every time the token refreshed.
   currentToken = token;
-
-  if (socket.connected && !tokenChanged) return;
-
-  // Token changed (e.g. refreshed / different user): reconnect with the new one.
-  if (socket.connected && tokenChanged) {
-    socket.disconnect();
-  }
-
+  if (socket.connected || socket.active) return;
   socket.connect();
 };
 

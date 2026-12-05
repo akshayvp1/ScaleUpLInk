@@ -1,6 +1,13 @@
-import { Request,Response,NextFunction } from "express"
+import { Request, Response } from "express";
+
+type Handler = (req: Request, res: Response) => Promise<void>;
+
 export default interface IEventController {
-    createEvent(req: Request, res: Response, next: NextFunction): Promise<void>;
-    getAllEvents(req: Request, res: Response, next: NextFunction): Promise<void>;
-    getEventById(req: Request, res: Response, next: NextFunction): Promise<void>;
-  }
+  createEvent: Handler;
+  getAllEvents: Handler;
+  getCompletedEvents: Handler;
+  getEventById: Handler;
+  getPaidEvents: Handler;
+  createdEvents: Handler;
+  shareEventToUsers: Handler;
+}

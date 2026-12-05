@@ -1,81 +1,62 @@
-import { Request, Response, NextFunction } from "express";
+import { Request, Response } from "express";
 import { inject, injectable } from "tsyringe";
 import { Server } from "socket.io";
 import { Types } from "mongoose";
+
 import EventService from "../../services/event/eventService";
 import ChatService from "../../services/chat/chatService";
-import { RawEventProps } from "../../interfaces/IEvent";
 import IEventController from "./interface/IEventController";
+import { AuthError, AuthErrorCode, NotFoundError } from "../../utils/error";
+
+const requireUserId = (req: Request): string => {
+  const id = req.user?.id;
+  if (!id) throw new AuthError(AuthErrorCode.UNAUTHENTICATED);
+  return id;
+};
 
 @injectable()
 class EventController implements IEventController {
   constructor(
-    @inject("EventService") private eventService: EventService,
-    @inject("ChatService") private chatService: ChatService
+    @inject("EventService") private readonly eventService: EventService,
+    @inject("ChatService") private readonly chatService: ChatService
   ) {}
 
-  async createEvent(req: Request, res: Response, next: NextFunction): Promise<void> {
-    try {
-      const currentUserId = req.user?.id;
-      if (!currentUserId) {
-        res.status(401).json({ success: false, message: "Unauthorized" });
-        return;
-      }
-      const eventData = req.body;
-      const event = await this.eventService.createEvent(currentUserId, eventData);
-      res.status(201).json({ success: true, data: event });
-    } catch (error) {
-      this.handleError(res, error, next);
-    }
-  }
+  createEvent = async (req: Request, res: Response): Promise<void> => {
+    const event = await this.eventService.createEvent(requireUserId(req), req.body);
+    res.status(201).json({
+      success: true,
+      message: "Event submitted. It will be published once an admin approves it.",
+      data: event,
+    });
+  };
 
-  async getAllEvents(req: Request, res: Response, next: NextFunction): Promise<void> {
-    try {
-      const re = req.user;
-      console.log(re);
+  /** GET /get-events?scope=upcoming|past (defaults to upcoming). */
+  getAllEvents = async (req: Request, res: Response): Promise<void> => {
+    const scope = req.query.scope === "past" ? "past" : "upcoming";
+    const events = await this.eventService.getEvents(scope);
+    res.status(200).json({ success: true, data: events });
+  };
 
-      const events: RawEventProps[] = await this.eventService.getAllEvents();
-      res.status(200).json({ success: true, data: events });
-    } catch (error) {
-      this.handleError(res, error, next);
-    }
-  }
+  getCompletedEvents = async (_req: Request, res: Response): Promise<void> => {
+    const events = await this.eventService.getEvents("past");
+    res.status(200).json({ success: true, data: events });
+  };
 
-  async getEventById(req: Request, res: Response, next: NextFunction): Promise<void> {
-    try {
-      const eventId = req.params.id;
-      const event: RawEventProps | null = await this.eventService.getEventsById(eventId as string);
-      if (!event) {
-        res.status(404).json({ success: false, message: "Event not found" });
-        return;
-      }
-      res.status(200).json({ success: true, data: event });
-    } catch (error) {
-      this.handleError(res, error, next);
-    }
-  }
-  async getPaidEvents(req: Request, res: Response): Promise<void> {
-    try {
-      const userId = req.user?.id
-      const events = await this.eventService.getPaidEvents(userId as string);
-      
-      res.status(200).json({ success: true, data: events });
-    } catch (error) {
-      console.error('Controller error in getPaidEvents:', error);
-      res.status(500).json({ success: false, message: 'Internal server error' });
-    }
-  }
-  async createdEvents(req:Request,res:Response):Promise<void>{
-    try{
-     const userId = req.user?.id
-     console.log(userId,"edoooooooo")
-     const events = await this.eventService.createdEvents(userId as string)
-     console.log(events,"🤣🤣🤣")
-     res.status(200).json({ success: true, data: events });
-    }catch(error){
-      console.log(error)
-    }
-  }
+  getEventById = async (req: Request, res: Response): Promise<void> => {
+    const event = await this.eventService.getEventForViewer(String(req.params.id), requireUserId(req), req.user?.role);
+    if (!event) throw new NotFoundError("Event not found");
+    res.status(200).json({ success: true, data: event });
+  };
+
+  getPaidEvents = async (req: Request, res: Response): Promise<void> => {
+    const events = await this.eventService.getPaidEvents(requireUserId(req));
+    res.status(200).json({ success: true, data: events });
+  };
+
+  createdEvents = async (req: Request, res: Response): Promise<void> => {
+    const events = await this.eventService.createdEvents(requireUserId(req));
+    res.status(200).json({ success: true, data: events });
+  };
 
   shareEventToUsers = async (req: Request, res: Response): Promise<void> => {
     try {
@@ -185,16 +166,6 @@ class EventController implements IEventController {
       res.status(500).json({ success: false, message: "Failed to share event" });
     }
   };
-
-  private handleError(res: Response, error: unknown, next: NextFunction): void {
-    console.error("Controller Error:", error);
-    if (error instanceof Error) {
-      res.status(400).json({ success: false, message: error.message });
-    } else {
-      res.status(500).json({ success: false, message: "An unexpected error occurred" });
-    }
-    next(error);
-  }
 }
 
 export default EventController;

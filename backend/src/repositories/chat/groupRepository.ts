@@ -23,13 +23,13 @@ class GroupRepository implements IGroupRepository {
   }
 
   async getGroupById(groupId: string): Promise<IGroup | null> {
-    return await this.groupModel.findById(groupId).populate("members", "name email");
+    return await this.groupModel.findById(groupId).populate("members", "name username email profileImage");
   }
 
   async getGroupsForUser(userId: string): Promise<IGroup[]> {
     return await this.groupModel
       .find({ members: userId })
-      .populate("members", "name email")
+      .populate("members", "name username email profileImage")
       .sort({ updatedAt: -1 });
   }
 
@@ -66,11 +66,14 @@ class GroupRepository implements IGroupRepository {
     });
   }
 
-  async getGroupMessages(groupId: string): Promise<IGroupMessage[]> {
-    return await this.groupMessageModel
-      .find({ groupId })
-      .populate("senderId", "name email")
-      .sort({ createdAt: 1 });
+  /** Newest `limit` group messages (before `before`, if given), returned oldest first. */
+  async getGroupMessages(groupId: string, page: { before?: Date; limit: number } = { limit: 50 }): Promise<IGroupMessage[]> {
+    const rows = await this.groupMessageModel
+      .find({ groupId, ...(page.before ? { createdAt: { $lt: page.before } } : {}) })
+      .populate("senderId", "name username email profileImage")
+      .sort({ createdAt: -1 })
+      .limit(page.limit);
+    return rows.reverse();
   }
 
   async getGroupMemberIds(groupId: string): Promise<string[]> {

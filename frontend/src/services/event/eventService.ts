@@ -8,8 +8,12 @@ interface ApiEventResponse {
   message: string;
 }
 
+export type EventStatus = 'pending' | 'approve' | 'rejected' | 'cancelled' | 'completed';
+
 export interface RawEventProps {
   id: string;
+  status?: EventStatus;
+  rejectionReason?: string;
   title: string;
   userName: string;
   userImage: string;
@@ -48,7 +52,6 @@ const rowLetterForIndex = (index: number): string => {
 class EventService implements IEventService {
   async createEvent(eventData: EventFormData): Promise<EventResponse> {
     try {
-      console.log(eventData, "Creating event data");
       const formattedData = {
         ...eventData,
         tickets: eventData.tickets.map((ticket) => ({
@@ -59,7 +62,6 @@ class EventService implements IEventService {
       };
 
       const response = await api.shared.post<EventResponse>('/event-creation', formattedData);
-      console.log('[createEvent] raw response:', response.data); // TEMP — confirm shape, then remove
 
       const newEventId = this.extractEventId(response.data);
 
@@ -109,10 +111,15 @@ class EventService implements IEventService {
     );
   }
 
+  /** Approved events: "upcoming" hides anything that has already ended. */
+  async getEvents(scope: 'upcoming' | 'past' = 'upcoming'): Promise<RawEventProps[]> {
+    const response = await api.shared.get<ApiEventResponse>('/get-events', { params: { scope } });
+    return response.data.data ?? [];
+  }
+
   async getAllEvents(): Promise<RawEventProps[]> {
     try {
       const response = await api.shared.get<ApiEventResponse>('/get-events');
-      console.log(response, "Fetched events");
       return response.data.data;
     } catch (error) {
       console.error("Error fetching events:", error);
@@ -123,7 +130,6 @@ class EventService implements IEventService {
   async getEventById(id: string): Promise<RawEventProps> {
     try {
       const response = await api.shared.get<{ success: boolean; data: RawEventProps; message: string }>(`/events/${id}`);
-      console.log(response, "daaaa");
       return { ...response.data.data, tickets: response.data.data.tickets || [] };
     } catch (error) {
       console.error(`Error fetching event by ID ${id}:`, error);
@@ -151,7 +157,6 @@ class EventService implements IEventService {
   async getPaidEvents(): Promise<RawEventProps[]> {
     try {
       const response = await api.shared.get<ApiEventResponse>('/paid-events');
-      console.log(response, "Fetched paid events");
       return response.data.data;
     } catch (error) {
       console.error("Error fetching paid events:", error);
@@ -162,7 +167,6 @@ class EventService implements IEventService {
   async getCreatedByUserEvents(): Promise<RawEventProps[]> {
     try {
       const response = await api.shared.get<ApiEventResponse>('/created-by');
-      console.log(response, "Fetched events created by user");
       return response.data.data;
     } catch (error) {
       console.error("Error fetching events created by user:", error);
@@ -173,7 +177,6 @@ class EventService implements IEventService {
   async getCompletedEvents(): Promise<RawEventProps[]> {
     try {
       const response = await api.shared.get<ApiEventResponse>('/completed');
-      console.log(response, "Fetched completed events");
       return response.data.data;
     } catch (error) {
       console.error("Error fetching completed events:", error);

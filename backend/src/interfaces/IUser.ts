@@ -16,6 +16,13 @@ export interface IUser extends Document {
   profileImage?: string;
   bio?: string;
   isPremium: boolean;
+  subscription?: {
+    /** "free" or the code of the purchased plan. */
+    plan: string;
+    planName?: string;
+    startedAt?: Date;
+    currentPeriodEnd?: Date;
+  };
   walletId?: Types.ObjectId;
   eventId?: Types.ObjectId;
   isActive: boolean;
@@ -23,6 +30,8 @@ export interface IUser extends Document {
   otp: string | null;
   otpExpiresAt: Date | null;
   name: string;
+  /** Unique, lowercase handle shown as @username. */
+  username?: string;
   updatedAt: Date;
   role: "entrepreneur" | "investor" | "admin";
 

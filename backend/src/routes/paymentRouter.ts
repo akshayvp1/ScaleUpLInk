@@ -5,6 +5,8 @@ import { authenticate } from "../middlewares/auth";
 import { isUserActive } from "../middlewares/checkUserStatus";
 import AuthService from "../services/entrepreneur/authService";
 import InvestorService from "../services/investor/investorService";
+import SubscriptionController from "../controllers/subscription/subscriptionController";
+import { asyncHandler } from "../utils/asyncHandler";
 
 const payment = express.Router();
 
@@ -12,6 +14,12 @@ const paymentController = container.resolve(PaymentController);
 const authService = container.resolve(AuthService);
 const investorService = container.resolve(InvestorService);
 const activeCheck = isUserActive(authService, investorService);
+const subscriptionController = container.resolve(SubscriptionController);
+
+// ================== Premium subscription ==================
+payment.get("/subscription", authenticate, activeCheck, asyncHandler(subscriptionController.getOverview));
+payment.post("/subscription/intent", authenticate, activeCheck, asyncHandler(subscriptionController.createIntent));
+payment.post("/subscription/confirm", authenticate, activeCheck, asyncHandler(subscriptionController.confirm));
 
 payment.post('/create-payment-intent', authenticate, activeCheck, paymentController.createPaymentIntent.bind(paymentController));
 payment.post("/webhook", paymentController.handleWebhook.bind(paymentController));

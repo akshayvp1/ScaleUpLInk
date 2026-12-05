@@ -1,4 +1,5 @@
 import { injectable, inject } from "tsyringe";
+import { parseMessagePage } from "../../utils/messagePage";
 import { Request, Response } from "express";
 import { Types } from "mongoose";
 import { IChatService } from "../../services/chat/interface/IChatService";
@@ -33,11 +34,13 @@ class ChatController implements IChatController {
         return;
       }
 
-      const messages = await this.chatService.getMessages(senderId, receiverId);
+      const page = parseMessagePage(req);
+      const messages = await this.chatService.getMessages(senderId, receiverId, page);
 
       res.status(200).json({
         success: true,
         data: messages,
+        hasMore: messages.length === page.limit,
       });
     } catch (error) {
       console.error("GET MESSAGES ERROR:", error);

@@ -14,6 +14,13 @@ import NotificationService from "../../services/notification/notificationService
 
 import { ITokenPayload } from "../../utils/jwt";
 
+import { AppError } from "../../utils/error";
+
+const respondWithAppError = (res: Response, error: AppError): void => {
+  const code = (error as AppError & { code?: string }).code;
+  res.status(error.statusCode).json({ message: error.message, ...(code ? { code } : {}) });
+};
+
 const ERROR_STATUS: Record<
   string,
   number
@@ -104,6 +111,11 @@ class ConnectionController {
         data: connection,
       });
     } catch (error) {
+      if (error instanceof AppError) {
+        respondWithAppError(res, error);
+        return;
+      }
+
       const messageKey =
         error instanceof Error
           ? error.message
@@ -231,6 +243,11 @@ class ConnectionController {
         data: connection,
       });
     } catch (error) {
+      if (error instanceof AppError) {
+        respondWithAppError(res, error);
+        return;
+      }
+
       const messageKey =
         error instanceof Error
           ? error.message
@@ -299,6 +316,11 @@ class ConnectionController {
           "Connection request cancelled",
       });
     } catch (error) {
+      if (error instanceof AppError) {
+        respondWithAppError(res, error);
+        return;
+      }
+
       const messageKey =
         error instanceof Error
           ? error.message
@@ -367,6 +389,11 @@ class ConnectionController {
           "Connection removed",
       });
     } catch (error) {
+      if (error instanceof AppError) {
+        respondWithAppError(res, error);
+        return;
+      }
+
       const messageKey =
         error instanceof Error
           ? error.message
@@ -435,6 +462,11 @@ class ConnectionController {
         data: status,
       });
     } catch (error) {
+      if (error instanceof AppError) {
+        respondWithAppError(res, error);
+        return;
+      }
+
       const messageKey =
         error instanceof Error
           ? error.message
@@ -487,6 +519,11 @@ class ConnectionController {
         data: requests,
       });
     } catch (error) {
+      if (error instanceof AppError) {
+        respondWithAppError(res, error);
+        return;
+      }
+
       const messageKey =
         error instanceof Error
           ? error.message
@@ -543,6 +580,11 @@ class ConnectionController {
         data: connections,
       });
     } catch (error) {
+      if (error instanceof AppError) {
+        respondWithAppError(res, error);
+        return;
+      }
+
       const messageKey =
         error instanceof Error
           ? error.message
@@ -595,6 +637,11 @@ class ConnectionController {
         data: connections,
       });
     } catch (error) {
+      if (error instanceof AppError) {
+        respondWithAppError(res, error);
+        return;
+      }
+
       const messageKey =
         error instanceof Error
           ? error.message

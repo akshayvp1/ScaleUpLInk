@@ -13,7 +13,7 @@ export interface IGroupService {
     senderId: string,
     input: string | ChatMessagePayload
   ): Promise<IGroupMessage>;
-  getGroupMessages(groupId: string, requesterId: string): Promise<IGroupMessage[]>;
+  getGroupMessages(groupId: string, requesterId: string, page?: { before?: Date; limit: number }): Promise<IGroupMessage[]>;
   getGroupMemberIds(groupId: string, requesterId: string): Promise<string[]>;
   markGroupMessagesSeen(messageIds: string[], userId: string): Promise<void>;
   getGroupUnreadCounts(userId: string): Promise<Record<string, number>>;

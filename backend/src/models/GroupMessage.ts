@@ -8,13 +8,15 @@ const GroupMessageSchema = new Schema<IGroupMessage>(
     text: { type: String, default: "" },
     type: {
       type: String,
-      enum: ["text", "image", "video", "file", "sticker", "post", "event"],
+      enum: ["text", "image", "video", "audio", "file", "sticker", "post", "event"],
       default: "text",
     },
     fileUrl: { type: String },
     fileName: { type: String },
     fileSize: { type: Number },
     mimeType: { type: String },
+    // Seconds, for audio and video attachments.
+    duration: { type: Number, min: 0 },
     postId: { type: String },
     postContent: { type: String, maxlength: 500 },
     postMedia: { type: String },

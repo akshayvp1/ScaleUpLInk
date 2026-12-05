@@ -15,18 +15,26 @@ import NotificationToastContainer from "./components/basics/NotificationToastCon
 import NotificationSoundListener from "./components/basics/NotificationSoundListener";
 import CallProvider from "./components/call/CallProvider";
 import { RootState } from "./redux/app/store";
+import { UpgradeDialog } from "./components/subscription/UpgradeDialog";
+import { PlatformSettingsProvider } from "./context/PlatformSettingsContext";
 
 function App() {
-  const token = useSelector((state: RootState) => state.auth.token);
+  // Keyed on the signed-in user, not the access token: tokens refresh every
+  // few minutes and re-running setup would stack duplicate push listeners.
+  const userId = useSelector((state: RootState) => {
+    const user = state.auth.user as { _id?: string; id?: string } | null;
+    return state.auth.token ? user?._id ?? user?.id ?? null : null;
+  });
 
   useEffect(() => {
-    if (token) {
+    if (userId) {
       void setupPushNotifications();
     }
-  }, [token]);
+  }, [userId]);
 
   return (
     <ThemeProvider defaultTheme="light" storageKey="vite-ui-theme">
+      <PlatformSettingsProvider>
       <BrowserRouter>
         <Toaster
           position="top-right"
@@ -49,6 +57,7 @@ function App() {
         />
         <NotificationToastContainer />
         <NotificationSoundListener />
+        <UpgradeDialog />
         <CallProvider>
           <Routes>
             <Route path="/entrepreneur/*" element={<UserRoutes />} />
@@ -60,6 +69,7 @@ function App() {
           </Routes>
         </CallProvider>
       </BrowserRouter>
+      </PlatformSettingsProvider>
     </ThemeProvider>
   );
 }

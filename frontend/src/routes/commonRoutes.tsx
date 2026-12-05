@@ -1,6 +1,7 @@
 // src/routes/commonRoutes.tsx
 
 import { Routes, Route } from "react-router-dom";
+import UsernameRedirect from "../pages/common/UsernameRedirect";
 
 import SignIn from "../pages/auth/signIn";
 import SignUp from "../pages/auth/signUp";
@@ -32,6 +33,7 @@ import UserProfileData from "../pages/common/UserProfile";
 import Notification from "../pages/common/NotificationsPage";
 import PostShareDetail from "../components/basics/PostShareDetail";
 import Chat from "../components/chat/chat";
+import SubscriptionPage from "../pages/common/SubscriptionPage";
 
 function CommonRoutes() {
   return (
@@ -102,6 +104,7 @@ function CommonRoutes() {
           <Route path="/search" element={<SearchUser />} />
           <Route path="/investors" element={<Investors />} />
           <Route path="/profile/:id" element={<UserProfileData />} />
+          <Route path="/u/:username" element={<UsernameRedirect />} />
           <Route path="/home" element={<HomePage />} />
           <Route path="/feeds" element={<FeedsPage />} />
           <Route path="/events" element={<EventCard />} />
@@ -129,6 +132,7 @@ function CommonRoutes() {
           <Route path="/post/:postId" element={<PostShareDetail />} />
 
           <Route path="/chat" element={<Chat />} />
+          <Route path="/subscription" element={<SubscriptionPage />} />
         </Route>
       </Route>
     </Routes>

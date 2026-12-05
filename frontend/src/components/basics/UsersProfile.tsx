@@ -14,6 +14,7 @@ import { RootState } from '../../redux/app/store';
 import { setSelectedContact } from '../../redux/features/chat/chatSlice';
 import { setSelectedGroup } from '../../redux/features/chat/groupSlice';
 import type { UserList } from '../../types/chat/types';
+import MediaThumb from '../common/MediaThumb';
 
 // Minimal shape needed to render a row in the list modal — works for both
 // full IUser results and the lighter requester/recipient objects that come
@@ -478,9 +479,12 @@ const OtherProfileComponent: React.FC = () => {
               </div>
               <div className="min-w-0 flex-grow pt-2 text-center md:text-left">
                 <div className="mb-4 flex flex-col md:flex-row md:items-center md:gap-4">
-                  <h1 className="mb-2 break-words text-2xl font-bold text-foreground [font-family:var(--font-display)] md:mb-0">
-                    {profileData.name || 'Unnamed User'}
-                  </h1>
+                  <div className="mb-2 md:mb-0">
+                    <h1 className="break-words text-2xl font-bold text-foreground [font-family:var(--font-display)]">
+                      {profileData.name || 'Unnamed User'}
+                    </h1>
+                    {profileData.username && <p className="text-sm text-muted-foreground">@{profileData.username}</p>}
+                  </div>
                   <div className="flex flex-wrap justify-center gap-2 md:justify-start">
                     {renderConnectionAction()}
                   </div>
@@ -586,11 +590,11 @@ const OtherProfileComponent: React.FC = () => {
                 onClick={() => { setSelectedPost(post); setCurrentImageIndex(0); }}
               >
                 {post.media?.length ? (
-                  <img
-                    src={post.media[0]}
-                    alt={post.content || 'Post Image'}
+                  <MediaThumb
+                    url={post.media[0]}
+                    type={post.mediaType}
+                    alt={post.content || 'Post'}
                     className="h-64 w-full object-cover"
-                    onError={(e) => e.currentTarget.src = 'https://via.placeholder.com/300?text=Image+Not+Found'}
                   />
                 ) : (
                   <div className="flex h-64 w-full items-center justify-center bg-muted">
@@ -609,9 +613,11 @@ const OtherProfileComponent: React.FC = () => {
         <div className="relative mx-4 flex max-h-[90dvh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-float md:flex-row">
           <div className="relative flex h-56 w-full shrink-0 items-center justify-center bg-black sm:h-72 md:h-auto md:w-3/5">
             {selectedPost?.media && selectedPost.media.length > 0 ? (
-              <img
-                src={selectedPost.media[currentImageIndex]}
+              <MediaThumb
+                url={selectedPost.media[currentImageIndex]}
+                type={selectedPost.mediaType}
                 alt="Post"
+                controls
                 className="max-h-full max-w-full object-contain"
               />
             ) : (

@@ -4,6 +4,7 @@ export type ChatMessageType =
   | "text"
   | "image"
   | "video"
+  | "audio"
   | "file"
   | "sticker"
   | "post"
@@ -26,6 +27,7 @@ export interface ChatMessagePayload extends ChatEventPreview {
   fileName?: string;
   fileSize?: number;
   mimeType?: string;
+  duration?: number;
   postId?: string;
   postContent?: string;
   postMedia?: string;
@@ -39,6 +41,7 @@ export interface NormalizedChatMessagePayload extends ChatEventPreview {
   fileName?: string;
   fileSize?: number;
   mimeType?: string;
+  duration?: number;
   postId?: string;
   postContent?: string;
   postMedia?: string;
@@ -55,6 +58,7 @@ export interface IMessage extends ChatEventPreview {
   fileName?: string;
   fileSize?: number;
   mimeType?: string;
+  duration?: number;
   postId?: string;
   postContent?: string;
   postMedia?: string;

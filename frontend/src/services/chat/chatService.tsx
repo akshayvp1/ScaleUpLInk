@@ -14,6 +14,8 @@ interface ServiceResponse<T> {
   success: boolean;
   data?: T;
   message?: string;
+  /** For paged history: true when older messages exist. */
+  hasMore?: boolean;
 }
 
 const chatService = {
@@ -32,12 +34,14 @@ const chatService = {
     }
   },
 
-  async getMessages(receiverId: string): Promise<ServiceResponse<ChatMessage[]>> {
+  /** Newest page of the conversation, or the page before `before` (ISO date). */
+  async getMessages(receiverId: string, before?: string, signal?: AbortSignal): Promise<ServiceResponse<ChatMessage[]>> {
     try {
-      const response = await api.chat.get(`/messages/${receiverId}`);
+      const response = await api.chat.get(`/messages/${receiverId}`, { params: before ? { before } : undefined, signal });
       return {
         success: true,
         data: response.data.data,
+        hasMore: Boolean(response.data.hasMore),
       };
     } catch {
       return {

@@ -15,7 +15,7 @@ export interface IGroupRepository {
     senderId: string,
     payload: NormalizedChatMessagePayload
   ): Promise<IGroupMessage>;
-  getGroupMessages(groupId: string): Promise<IGroupMessage[]>;
+  getGroupMessages(groupId: string, page?: { before?: Date; limit: number }): Promise<IGroupMessage[]>;
   getGroupMemberIds(groupId: string): Promise<string[]>;
   markGroupMessagesSeen(messageIds: string[], userId: string): Promise<void>;
   getGroupUnreadCounts(userId: string): Promise<Record<string, number>>;

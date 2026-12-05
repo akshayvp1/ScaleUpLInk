@@ -1,4 +1,5 @@
 import express from "express";
+import { getIceServers } from "../config/rtc";
 import container from "../config/container";
 import { authenticate } from "../middlewares/auth";
 import { isUserActive } from "../middlewares/checkUserStatus";
@@ -16,6 +17,10 @@ import AdminAuthService from "../services/admin/adminAuthService";
 import SearchController from "../controllers/search/searchController";
 import ChatController from "../controllers/chat/chatController";
 import ConnectionController from "../controllers/connection/connectionController";
+import { asyncHandler } from "../utils/asyncHandler";
+import { requireFeature } from "../middlewares/featureGate";
+import PlatformController from "../controllers/platform/platformController";
+import AiController from "../controllers/ai/aiController";
 const shared = express.Router();
 
 // Controllers
@@ -75,75 +80,22 @@ shared.patch(
   authController.updateData.bind(authController)
 );
 
-// ================== Post Routes ==================
-shared.post("/add-post", authenticate, activeCheck, postController.addPost.bind(postController));
-shared.get("/posts", authenticate, activeCheck, postController.getPost.bind(postController));
-shared.get(
-  "/get-posts",
-  authenticate,
-  activeCheck,
-  postController.getUserPosts.bind(postController)
-);
-shared.post(
-  "/posts/:postId/like",
-  authenticate,
-  activeCheck,
-  postController.addLike.bind(postController)
-);
-shared.post(
-  "/posts/:postId/unlike",
-  authenticate,
-  activeCheck,
-  postController.unLike.bind(postController)
-);
-shared.post(
-  "/posts/:postId/comment",
-  authenticate,
-  activeCheck,
-  postController.addComment.bind(postController)
-);
-shared.get(
-  "/posts/:postId/comments",
-  authenticate,
-  activeCheck,
-  postController.getComments.bind(postController)
-);
-shared.post(
-  "/posts/:postId/save",
-  authenticate,
-  activeCheck,
-  postController.savePost.bind(postController)
-);
-shared.post(
-  "/posts/:postId/share",
-  authenticate,
-  activeCheck,
-  postController.sharePost.bind(postController)
-);
-shared.post(
-  "/posts/:postId/share-to-users",
-  authenticate,
-  activeCheck,
-  postController.shareToUsers.bind(postController)
-);
-shared.delete(
-  "/posts/:postId",
-  authenticate,
-  activeCheck,
-  postController.deletePost.bind(postController)
-);
-// shared.post(
-//   "/followUser",
-//   authenticate,
-//   activeCheck,
-//   postController.followUser.bind(postController)
-// );
-// shared.post(
-//   "/unfollowUser",
-//   authenticate,
-//   activeCheck,
-//   postController.unFollowUser.bind(postController)
-// );
+// ================== Post & Feed Routes ==================
+shared.get("/feed", authenticate, activeCheck, asyncHandler(postController.getFeed));
+shared.post("/add-post", authenticate, activeCheck, asyncHandler(postController.addPost));
+shared.get("/posts", authenticate, activeCheck, asyncHandler(postController.getPost)); // legacy
+shared.get("/get-posts", authenticate, activeCheck, asyncHandler(postController.getUserPosts)); // legacy
+shared.get("/posts/user/:userId", authenticate, activeCheck, asyncHandler(postController.getPostsByUserId));
+shared.get("/posts/:postId", authenticate, activeCheck, asyncHandler(postController.getPostById));
+shared.post("/posts/:postId/like", authenticate, activeCheck, asyncHandler(postController.addLike));
+shared.post("/posts/:postId/unlike", authenticate, activeCheck, asyncHandler(postController.unLike));
+shared.post("/posts/:postId/comment", authenticate, activeCheck, asyncHandler(postController.addComment));
+shared.get("/posts/:postId/comments", authenticate, activeCheck, asyncHandler(postController.getComments));
+shared.post("/posts/:postId/save", authenticate, activeCheck, asyncHandler(postController.savePost));
+shared.post("/posts/:postId/share", authenticate, activeCheck, asyncHandler(postController.sharePost));
+shared.post("/posts/:postId/share-to-users", authenticate, activeCheck, asyncHandler(postController.shareToUsers));
+shared.get("/posts/:postId/share-details", authenticate, activeCheck, asyncHandler(postController.getShareDetails));
+shared.delete("/posts/:postId", authenticate, activeCheck, asyncHandler(postController.deletePost));
 
 // ================== Notification Routes ==================
 shared.get(
@@ -163,55 +115,28 @@ shared.post(
 );
 
 // ================== Story Routes ==================
-shared.post(
-  "/stories",
-  authenticate,
-  activeCheck,
-  storyController.createStory.bind(storyController)
-);
-shared.post(
-  "/stories/:storyId/viewers",
-  authenticate,
-  activeCheck,
-  storyController.addStoryViewers.bind(storyController)
-);
-shared.get("/stories/:storyId", authenticate, storyController.getStoryById.bind(storyController));
-shared.get(
-  "/stories/:userId/users",
-  authenticate,
-  storyController.getUserStories.bind(storyController)
-);
-shared.get(
-  "/stories/:currentUserId/followed",
-  authenticate,
-  storyController.getFollowingUserStories.bind(storyController)
-);
+// "/stories/feed" must be registered before "/stories/:storyId".
+shared.get("/stories/feed", authenticate, activeCheck, asyncHandler(storyController.getStoryFeed));
+shared.post("/stories", authenticate, activeCheck, requireFeature("stories"), asyncHandler(storyController.createStory));
+shared.get("/stories/:userId/users", authenticate, activeCheck, asyncHandler(storyController.getUserStories));
+shared.post("/stories/:storyId/view", authenticate, activeCheck, asyncHandler(storyController.markViewed));
+shared.post("/stories/:storyId/viewers", authenticate, activeCheck, asyncHandler(storyController.markViewed)); // legacy
+shared.get("/stories/:storyId/viewers", authenticate, activeCheck, asyncHandler(storyController.getViewers));
+shared.delete("/stories/:storyId", authenticate, activeCheck, asyncHandler(storyController.deleteStory));
 
 // ================== Event Routes ==================
-shared.post(
-  "/event-creation",
-  authenticate,
-  activeCheck,
-  eventController.createEvent.bind(eventController)
-);
-shared.get("/get-events", authenticate, eventController.getAllEvents.bind(eventController));
-shared.get("/events/:id", authenticate, eventController.getEventById.bind(eventController));
-shared.post(
-  "/events/:id/share-to-users",
-  authenticate,
-  activeCheck,
-  eventController.shareEventToUsers.bind(eventController)
-);
-shared.get("/paid-events", authenticate, eventController.getPaidEvents.bind(eventController));
-shared.get(
-  "/created-by",
-  authenticate,
-  activeCheck,
-  eventController.createdEvents.bind(eventController)
-);
+shared.post("/event-creation", authenticate, activeCheck, requireFeature("events"), asyncHandler(eventController.createEvent));
+shared.get("/get-events", authenticate, activeCheck, asyncHandler(eventController.getAllEvents));
+shared.get("/completed", authenticate, activeCheck, asyncHandler(eventController.getCompletedEvents));
+shared.get("/paid-events", authenticate, activeCheck, asyncHandler(eventController.getPaidEvents));
+shared.get("/created-by", authenticate, activeCheck, asyncHandler(eventController.createdEvents));
+shared.get("/events/:id", authenticate, activeCheck, asyncHandler(eventController.getEventById));
+shared.post("/events/:id/share-to-users", authenticate, activeCheck, asyncHandler(eventController.shareEventToUsers));
 
-shared.get("/search", authenticate, searchController.searchUsers.bind(searchController));
-shared.get("/posts/user/:userId", authenticate, postController.getPostsByUserId.bind(postController));
+shared.get("/search", authenticate, asyncHandler(searchController.searchUsers));
+shared.get("/username/check", authenticate, asyncHandler(searchController.checkUsername));
+shared.get("/users/by-username/:username", authenticate, asyncHandler(searchController.resolveUsername));
+shared.patch("/username", authenticate, activeCheck, asyncHandler(searchController.changeUsername));
 
 // routes/shared.ts (additions)
 shared.post(
@@ -223,12 +148,6 @@ shared.delete(
   "/notifications/unregister-device/:token",
   authenticate,
   notificationController.unregisterDevice.bind(notificationController)
-);
-shared.get(
-  "/posts/:postId/share-details",
-  authenticate,
-  activeCheck,
-  postController.getShareDetails.bind(postController)
 );
 
 shared.get("/users-list", authenticate, activeCheck, chatController.getUsers);
@@ -291,5 +210,25 @@ shared.get(
   connectionController.getConnectionsForUser.bind(connectionController)
 );
 
+
+// ================== Platform (public) ==================
+const platformController = container.resolve(PlatformController);
+shared.get("/settings", asyncHandler(platformController.getPublicSettings));
+shared.get("/plans", asyncHandler(platformController.getPublicPlans));
+
+// ================== Calls ==================
+shared.get("/rtc/ice-servers", authenticate, (_req, res) => {
+  res.set("Cache-Control", "private, max-age=300");
+  res.status(200).json({ iceServers: getIceServers() });
+});
+
+// ================== AI ==================
+const aiController = container.resolve(AiController);
+shared.get("/ai/usage", authenticate, asyncHandler(aiController.usage));
+shared.post("/ai/assistant", authenticate, activeCheck, asyncHandler(aiController.assistant));
+shared.post("/ai/post", authenticate, activeCheck, asyncHandler(aiController.writePost));
+shared.post("/ai/event-description", authenticate, activeCheck, asyncHandler(aiController.writeEventDescription));
+shared.post("/ai/bio", authenticate, activeCheck, asyncHandler(aiController.writeBio));
+shared.post("/ai/smart-replies", authenticate, activeCheck, asyncHandler(aiController.smartReplies));
 
 export default shared;

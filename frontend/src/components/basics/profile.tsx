@@ -1,4 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
+import UsernameField from '../common/UsernameField';
+import { searchService } from '../../services/search/searchService';
+import { getErrorMessage } from '../../lib/apiError';
 import { toast } from "react-hot-toast";
 import { useNavigate } from "react-router-dom";
 import { 
@@ -7,7 +10,6 @@ import {
   ChevronLeft, ChevronRight, Settings, X, Trash2,
   UserPlus, Clock, Check
 } from 'lucide-react';
-import axios from 'axios';
 import authService from '../../services/user/authService';
 import { IUser, UserRole } from '../../types/auth/auth.types';
 import postService, { ConnectionRecord, ConnectionStatusResult } from '../../services/post/postService';
@@ -19,6 +21,10 @@ import { setSelectedContact } from '../../redux/features/chat/chatSlice';
 import { setSelectedGroup } from '../../redux/features/chat/groupSlice';
 import type { UserList } from '../../types/chat/types';
 import ShareModal from '../../components/basics/ShareModal';
+import MediaThumb from '../common/MediaThumb';
+import { uploadMedia } from '../../lib/media';
+import AiWriteButton from '../ai/AiWriteButton';
+import aiService from '../../services/ai/aiService';
 
 // Extend ProfileData from IUser and ensure 'type' is required
 interface ProfileData extends IUser {
@@ -279,6 +285,7 @@ const ProfileComponent: React.FC = () => {
     currentTempUser ? { ...currentTempUser, type: currentTempUser.role ?? UserRole.ENTREPRENEUR } : defaultProfileData
   );
   const [editableProfile, setEditableProfile] = useState<ProfileData>(profileData);
+  const [usernameValid, setUsernameValid] = useState(true);
 
   useEffect(() => {
     if (currentTempUser) {
@@ -392,18 +399,10 @@ const ProfileComponent: React.FC = () => {
 
     setIsUploading(true);
     try {
-      const formData = new FormData();
-      formData.append("file", file);
-      formData.append("upload_preset", "ad-upload");
-      formData.append("folder", "scaleuplink/profile");
-      const response = await axios.post(
-        `https://api.cloudinary.com/v1_1/dedrcfbxf/image/upload`,
-        formData
-      );
-      
+      const uploaded = await uploadMedia(file, { folder: "scaleuplink/profile" });
       setEditableProfile(prev => ({
         ...prev,
-        profileImage: response.data.secure_url
+        profileImage: uploaded.url
       }));
       toast.success("Profile image uploaded successfully!");
     } catch (error) {
@@ -419,6 +418,14 @@ const ProfileComponent: React.FC = () => {
       if (!editableProfile.name) {
         toast.error("Name cannot be empty");
         return;
+      }
+      const usernameChanged = Boolean(editableProfile.username) && editableProfile.username !== profileData.username;
+      if (usernameChanged && !usernameValid) {
+        toast.error("Choose an available username first");
+        return;
+      }
+      if (usernameChanged && editableProfile.username) {
+        await searchService.changeUsername(editableProfile.username);
       }
 
       const updateData = {
@@ -436,7 +443,7 @@ const ProfileComponent: React.FC = () => {
       setIsEditModalOpen(false);
     } catch (error) {
       console.error("Error saving profile:", error);
-      toast.error("Failed to save profile changes");
+      toast.error(getErrorMessage(error, "Failed to save profile changes"));
     }
   };
 
@@ -762,6 +769,9 @@ const ProfileComponent: React.FC = () => {
                 <h1 className="text-2xl font-bold tracking-tight text-foreground [font-family:var(--font-display)]">
                   {profileData.name || 'Unnamed User'}
                 </h1>
+                {profileData.username && (
+                  <p className="text-sm text-muted-foreground">@{profileData.username}</p>
+                )}
                 <p className="mt-1 text-sm font-medium text-primary">
                   {profileData.profession || profileData.role || ''}
                 </p>
@@ -863,14 +873,38 @@ const ProfileComponent: React.FC = () => {
               />
             </div>
             <div>
-              <label className="block text-sm font-medium text-foreground">Bio</label>
+              <label htmlFor="profile-username" className="block text-sm font-medium text-foreground">Username</label>
+              <UsernameField
+                id="profile-username"
+                value={editableProfile.username ?? ''}
+                current={profileData.username}
+                onChange={(username) => setEditableProfile(prev => ({ ...prev, username }))}
+                onValidityChange={setUsernameValid}
+              />
+            </div>
+            <div>
+              <div className="mb-1 flex items-center justify-between gap-2">
+                <label className="block text-sm font-medium text-foreground">Bio</label>
+                <AiWriteButton
+                  feature="profileWriter"
+                  title="Write your bio"
+                  description="Uses your role, profession and interests. Add anything else you want highlighted."
+                  promptLabel="Highlights (optional)"
+                  promptPlaceholder="e.g. 2x founder, building climate fintech, ex-Razorpay"
+                  requirePrompt={false}
+                  draft={editableProfile.bio || ''}
+                  generate={({ prompt, draft }) => aiService.writeBio({ notes: prompt, draft })}
+                  onApply={(text) => setEditableProfile(prev => ({ ...prev, bio: text.slice(0, 300) }))}
+                />
+              </div>
               <textarea
                 value={editableProfile.bio || ''}
                 onChange={(e) => setEditableProfile(prev => ({ ...prev, bio: e.target.value }))}
                 className="w-full px-4 py-2 rounded-md border border-border bg-background text-foreground focus:border-primary"
-                rows={3}
-                maxLength={150}
+                rows={4}
+                maxLength={300}
               />
+              <p className="mt-1 text-right text-xs text-muted-foreground">{(editableProfile.bio || '').length}/300</p>
             </div>
             <div>
               <label className="block text-sm font-medium text-foreground">Contact Number</label>
@@ -909,9 +943,11 @@ const ProfileComponent: React.FC = () => {
       <div className="relative mx-4 flex max-h-[92dvh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-border/70 bg-card shadow-2xl md:flex-row">
         <div className="relative flex h-56 w-full shrink-0 items-center justify-center bg-black sm:h-72 md:h-auto md:w-3/5">
           {selectedPost?.media && selectedPost.media.length > 0 ? (
-            <img 
-              src={selectedPost.media[currentImageIndex]}
+            <MediaThumb
+              url={selectedPost.media[currentImageIndex]}
+              type={selectedPost.mediaType}
               alt="Post"
+              controls
               className="max-h-full max-w-full object-contain"
             />
           ) : (
@@ -1104,11 +1140,11 @@ const ProfileComponent: React.FC = () => {
               onClick={() => setSelectedPost(post)}
             >
               {post.media?.length ? (
-                <img
-                  src={post.media[0]}
-                  alt={post.content || 'Post Image'}
+                <MediaThumb
+                  url={post.media[0]}
+                  type={post.mediaType}
+                  alt={post.content || 'Post'}
                   className="h-64 w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
-                  onError={(e) => e.currentTarget.src = 'https://via.placeholder.com/300?text=Image+Not+Found'}
                 />
               ) : (
                 <div className="flex h-64 w-full items-center justify-center bg-muted p-4">
@@ -1226,8 +1262,6 @@ const ProfileComponent: React.FC = () => {
           setShareTargetPostId(null);
         }}
         postId={shareTargetPostId}
-        followerIds={connectionListUsers.map((u) => u._id)}
-        followingIds={connectionListUsers.map((u) => u._id)}
       />
     </div>
   );

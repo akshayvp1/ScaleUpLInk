@@ -55,7 +55,10 @@ const ProtectedRoute: React.FC<ProtectedRouteProps> = ({
       auth.user.role as "entrepreneur" | "investor" | "admin"
     )
   ) {
-    return <Navigate to="/signin" replace />;
+    // Signed-out visitors to admin pages get the admin sign-in; signed-in
+    // members without access go back to the normal sign-in.
+    const adminOnly = allowedRoles.length === 1 && allowedRoles[0] === "admin";
+    return <Navigate to={adminOnly && !auth.isAuthenticated ? "/admin/signin" : "/signin"} replace />;
   }
 
   return <Outlet />;

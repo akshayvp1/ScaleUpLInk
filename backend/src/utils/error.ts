@@ -57,3 +57,27 @@ export enum AuthErrorCode {
     }
   }
   
+export class NotFoundError extends AppError {
+  constructor(message = "Resource not found") {
+    super(message, 404, "fail");
+  }
+}
+
+export class ForbiddenError extends AppError {
+  constructor(message = "You do not have permission to perform this action") {
+    super(message, 403, "fail");
+  }
+}
+
+/**
+ * Raised when a feature requires an active paid subscription.
+ * `code` lets the client show an upgrade prompt instead of a generic error.
+ */
+export class PaymentRequiredError extends AppError {
+  public code: string;
+
+  constructor(message: string, code = "SUBSCRIPTION_REQUIRED") {
+    super(message, 402, "fail");
+    this.code = code;
+  }
+}

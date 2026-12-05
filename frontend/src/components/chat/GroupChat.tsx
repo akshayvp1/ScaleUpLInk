@@ -2,7 +2,7 @@
 // Full group chat area — mirrors Chat.tsx structure but uses group socket events,
 // groupMessages from Redux, and shows sender name on each message.
 
-import { useState, useRef, useEffect } from "react";
+import { Fragment, useState, useRef, useEffect } from "react";
 import { toast } from "react-hot-toast";
 import {
   Send,
@@ -24,6 +24,8 @@ import { useAppSelector, useAppDispatch } from "../../redux/hooks";
 import {
   setGroupMessages,
   addGroupMessage,
+  prependGroupMessages,
+  removeGroupMessage,
   replaceGroupMessage,
   markGroupMessageError,
   markGroupMessagesSeen,
@@ -32,6 +34,9 @@ import type { Group, GroupMessage, SharedPostPayload } from "../../types/chat/ty
 import groupService from "../../services/chat/groupService";
 import { socket } from "../../socket/socket";
 import { useCall } from "../../context/call/callContext";
+import { createTempId, DateDivider, LoadEarlierButton, MessageListSkeleton, SEND_TIMEOUT_MS, startsNewDay } from "./chatUi";
+
+type OutgoingGroupPayload = Omit<Partial<GroupMessage>, "_id" | "tempId" | "groupId" | "senderId" | "senderName">;
 
 const BRAND_COLOR = "var(--primary)";
 
@@ -90,21 +95,38 @@ export default function GroupChat({ selectedGroup, onBack }: GroupChatProps) {
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const typingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const selectedGroupRef = useRef<Group | null>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const skipAutoScrollRef = useRef(false);
+  const outboxRef = useRef(new Map<string, OutgoingGroupPayload & { groupId: string }>());
+  const [hasMore, setHasMore] = useState(false);
+  const [loadingEarlier, setLoadingEarlier] = useState(false);
+  const [loadingHistory, setLoadingHistory] = useState(false);
 
   useEffect(() => {
     selectedGroupRef.current = selectedGroup;
   }, [selectedGroup]);
 
   useEffect(() => {
+    if (skipAutoScrollRef.current) {
+      skipAutoScrollRef.current = false;
+      return;
+    }
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [groupMessages]);
 
   // ── Fetch messages when group changes ────────────────────────────────────────
   useEffect(() => {
     if (!selectedGroup) return;
+    const controller = new AbortController();
+    dispatch(setGroupMessages([]));
+    setHasMore(false);
+    setLoadingHistory(true);
     async function fetchMessages() {
-      const res = await groupService.getGroupMessages(selectedGroup._id);
+      const res = await groupService.getGroupMessages(selectedGroup._id, undefined, controller.signal);
+      if (controller.signal.aborted) return;
+      setLoadingHistory(false);
       if (res.success && res.data) {
+        setHasMore(Boolean(res.hasMore));
         const loaded: GroupMessage[] = res.data.map((m) => ({
           ...m,
           status: "sent" as const,
@@ -128,7 +150,28 @@ export default function GroupChat({ selectedGroup, onBack }: GroupChatProps) {
       }
     }
     fetchMessages();
+    return () => controller.abort();
   }, [selectedGroup._id, currentUserId, dispatch]);
+
+  async function loadEarlier() {
+    const oldest = groupMessages.find((m) => !m.tempId || m.status === "sent");
+    if (!oldest || loadingEarlier) return;
+    setLoadingEarlier(true);
+    const container = scrollRef.current;
+    const previousHeight = container?.scrollHeight ?? 0;
+    const res = await groupService.getGroupMessages(selectedGroup._id, oldest.createdAt);
+    setLoadingEarlier(false);
+    if (!res.success || !res.data) {
+      toast.error("Couldn't load earlier messages");
+      return;
+    }
+    setHasMore(Boolean(res.hasMore));
+    skipAutoScrollRef.current = true;
+    dispatch(prependGroupMessages(res.data.map((m) => ({ ...m, status: "sent" as const }))));
+    requestAnimationFrame(() => {
+      if (container) container.scrollTop = container.scrollHeight - previousHeight;
+    });
+  }
 
   // ── Socket: join group room + listen for group events ────────────────────────
   useEffect(() => {
@@ -212,21 +255,10 @@ export default function GroupChat({ selectedGroup, onBack }: GroupChatProps) {
   }, [currentUserId, selectedGroup._id, dispatch]);
 
   // ── Send message ─────────────────────────────────────────────────────────────
-  function emitGroupMessage(payload: {
-    text?: string;
-    type?: GroupMessage["type"];
-    fileUrl?: string;
-    fileName?: string;
-    fileSize?: number;
-    mimeType?: string;
-    postId?: string;
-    postContent?: string;
-    postMedia?: string;
-    postAuthorName?: string;
-  }) {
+  function emitGroupMessage(payload: OutgoingGroupPayload) {
     if (!currentUserId) return;
 
-    const tempId = `temp_${Date.now()}`;
+    const tempId = createTempId();
     const text = payload.text ?? "";
 
     const optimistic: GroupMessage = {
@@ -241,6 +273,7 @@ export default function GroupChat({ selectedGroup, onBack }: GroupChatProps) {
       fileName: payload.fileName,
       fileSize: payload.fileSize,
       mimeType: payload.mimeType,
+      duration: payload.duration,
       postId: payload.postId,
       postContent: payload.postContent,
       postMedia: payload.postMedia,
@@ -260,6 +293,20 @@ export default function GroupChat({ selectedGroup, onBack }: GroupChatProps) {
       ...payload,
       text,
     });
+    outboxRef.current.set(tempId, { ...payload, groupId: selectedGroup._id });
+    window.setTimeout(() => dispatch(markGroupMessageError(tempId)), SEND_TIMEOUT_MS);
+  }
+
+  function retryMessage(message: GroupMessage) {
+    const tempId = message.tempId ?? message._id;
+    const payload = outboxRef.current.get(tempId);
+    dispatch(removeGroupMessage(tempId));
+    outboxRef.current.delete(tempId);
+    if (payload && payload.groupId === selectedGroup._id) {
+      const { groupId: _groupId, ...rest } = payload;
+      void _groupId;
+      emitGroupMessage(rest);
+    }
   }
 
   function sendMessage() {
@@ -285,6 +332,7 @@ export default function GroupChat({ selectedGroup, onBack }: GroupChatProps) {
       fileName: payload.fileName,
       fileSize: payload.fileSize,
       mimeType: payload.mimeType,
+      duration: payload.duration,
     });
   }
 
@@ -399,15 +447,19 @@ export default function GroupChat({ selectedGroup, onBack }: GroupChatProps) {
       </div>
 
       {/* Messages */}
-      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain px-3 py-4 sm:px-4">
-        {groupMessages.length > 0 ? (
-          groupMessages.map((message) => {
+      <div ref={scrollRef} className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto overscroll-contain px-3 py-4 sm:px-4">
+        {hasMore && groupMessages.length > 0 && <LoadEarlierButton loading={loadingEarlier} onClick={() => void loadEarlier()} />}
+        {loadingHistory && groupMessages.length === 0 ? (
+          <MessageListSkeleton />
+        ) : groupMessages.length > 0 ? (
+          groupMessages.map((message, index) => {
             const isMe = message.senderId === currentUserId;
             const senderColor = getSenderColor(message.senderId);
 
             return (
+              <Fragment key={message._id}>
+              {startsNewDay(groupMessages[index - 1]?.createdAt, message.createdAt) && <DateDivider iso={message.createdAt} />}
               <div
-                key={message._id}
                 className={`flex ${isMe ? "justify-end" : "justify-start"}`}
               >
                 {!isMe && (
@@ -473,12 +525,19 @@ export default function GroupChat({ selectedGroup, onBack }: GroupChatProps) {
                         )}
                       </span>
                     )}
-                    {message.status === "error" && (
-                      <span className="text-[10px] text-destructive ml-1">Failed</span>
-                    )}
                   </div>
                 </div>
               </div>
+              {message.status === "error" && (
+                <button
+                  type="button"
+                  onClick={() => retryMessage(message)}
+                  className="-mt-1 self-end text-[11px] font-medium text-destructive hover:underline"
+                >
+                  Not sent · Tap to retry
+                </button>
+              )}
+              </Fragment>
             );
           })
         ) : (

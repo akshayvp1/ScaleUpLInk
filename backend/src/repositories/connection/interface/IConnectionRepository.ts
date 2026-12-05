@@ -11,4 +11,8 @@ export interface IConnectionRepository {
   deleteBetween(userA: string, userB: string): Promise<void>;
   getPendingForUser(userId: string): Promise<IConnection[]>;
   getAcceptedConnections(userId: string): Promise<IConnection[]>;
+  getConnectedUserIds(userId: string): Promise<string[]>;
+  findAllBetween(userId: string, otherUserIds: string[]): Promise<IConnection[]>;
+  /** Investor connections that count toward the free quota (accepted + sent requests). */
+  countInvestorConnections(userId: string): Promise<number>;
 }

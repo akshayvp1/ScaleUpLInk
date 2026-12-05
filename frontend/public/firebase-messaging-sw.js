@@ -78,6 +78,7 @@ messaging.onBackgroundMessage(
     const notificationTag =
       data.connectionId ||
       data.postId ||
+      (data.type === "message" ? `message-${data.groupId || data.senderId}` : "") ||
       `${data.type || "notification"}-${Date.now()}`;
 
     self.registration.showNotification(
@@ -86,10 +87,10 @@ messaging.onBackgroundMessage(
         body,
 
         icon:
-          "/icon-192.png",
+          "/favicon.ico",
 
         badge:
-          "/icon-192.png",
+          "/favicon.ico",
 
         data,
 
@@ -224,6 +225,20 @@ self.addEventListener(
         url =
           `/post/${data.postId}`;
       }
+    }
+
+    // ========================================================
+    // CHAT MESSAGE
+    // ========================================================
+    else if (data.type === "message") {
+      url = "/chat";
+    }
+
+    // ========================================================
+    // EVENTS
+    // ========================================================
+    else if (data.eventId) {
+      url = `/events?eventId=${encodeURIComponent(data.eventId)}`;
     }
 
     // ========================================================

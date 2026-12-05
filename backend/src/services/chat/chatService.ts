@@ -98,7 +98,7 @@ class ChatService implements IChatService {
     return await this.chatRepository.saveMessage(senderId, receiverId, payload);
   }
 
-  async getMessages(userA: string, userB: string): Promise<IMessage[]> {
+  async getMessages(userA: string, userB: string, page?: { before?: Date; limit: number }): Promise<IMessage[]> {
     if (!Types.ObjectId.isValid(userA) || !Types.ObjectId.isValid(userB)) {
       throw new Error("Invalid user id");
     }
@@ -109,7 +109,7 @@ class ChatService implements IChatService {
       throw new Error("NOT_CONNECTED");
     }
 
-    return await this.chatRepository.getMessages(userA, userB);
+    return await this.chatRepository.getMessages(userA, userB, page);
   }
 
   async markSeen(messageIds: string[], userId: string): Promise<string[]> {

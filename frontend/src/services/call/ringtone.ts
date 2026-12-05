@@ -61,7 +61,9 @@ function playTone(
   context: AudioContext,
   frequency: number,
   startsAt: number,
-  duration: number
+  duration: number,
+  registry: Set<OscillatorNode> = activeOscillators,
+  volume = 0.14
 ) {
   const oscillator = context.createOscillator();
   const gain = context.createGain();
@@ -72,17 +74,17 @@ function playTone(
   // Soft attack and release keep the melody from sounding harsh on phone
   // speakers while still being loud enough to notice.
   gain.gain.setValueAtTime(0.0001, startsAt);
-  gain.gain.exponentialRampToValueAtTime(0.14, startsAt + 0.03);
-  gain.gain.setValueAtTime(0.14, startsAt + duration - 0.06);
+  gain.gain.exponentialRampToValueAtTime(volume, startsAt + 0.03);
+  gain.gain.setValueAtTime(volume, startsAt + duration - 0.06);
   gain.gain.exponentialRampToValueAtTime(0.0001, startsAt + duration);
 
   oscillator.connect(gain);
   gain.connect(context.destination);
 
-  activeOscillators.add(oscillator);
+  registry.add(oscillator);
 
   oscillator.onended = () => {
-    activeOscillators.delete(oscillator);
+    registry.delete(oscillator);
     try {
       oscillator.disconnect();
       gain.disconnect();
@@ -125,16 +127,16 @@ export function primeRingtoneAudio() {
     }
   };
 
+  // Not "once": mobile browsers suspend audio again after the tab is
+  // backgrounded, so every gesture gets a chance to resume it.
   const options: AddEventListenerOptions = {
-    once: true,
     passive: true,
     capture: true,
   };
 
   window.addEventListener("pointerdown", resume, options);
-  window.addEventListener("mousedown", resume, options);
   window.addEventListener("touchstart", resume, options);
-  window.addEventListener("keydown", resume, { once: true, capture: true });
+  window.addEventListener("keydown", resume, { capture: true });
   window.addEventListener("focus", resume);
   document.addEventListener("visibilitychange", resume);
 }
@@ -171,4 +173,43 @@ export function stopRingtone() {
   });
 
   activeOscillators.clear();
+}
+
+// ─── Ringback: what the caller hears while the other side is ringing ───
+
+const ringbackOscillators = new Set<OscillatorNode>();
+let ringbackTimer: number | null = null;
+const RINGBACK_INTERVAL_MS = 3000;
+
+function playRingbackPattern() {
+  const context = getAudioContext();
+  if (!context) return;
+  resumeAudioContext(context);
+  const start = context.currentTime + 0.03;
+  // Classic two-tone ringback (440 Hz + 480 Hz), 1 second on.
+  playTone(context, 440, start, 1, ringbackOscillators, 0.05);
+  playTone(context, 480, start, 1, ringbackOscillators, 0.05);
+}
+
+export function startRingback() {
+  if (ringbackTimer !== null) return;
+  playRingbackPattern();
+  ringbackTimer = window.setInterval(playRingbackPattern, RINGBACK_INTERVAL_MS);
+}
+
+export function stopRingback() {
+  if (ringbackTimer !== null) {
+    window.clearInterval(ringbackTimer);
+    ringbackTimer = null;
+  }
+  ringbackOscillators.forEach((oscillator) => {
+    try {
+      oscillator.onended = null;
+      oscillator.stop();
+      oscillator.disconnect();
+    } catch {
+      // Already finished.
+    }
+  });
+  ringbackOscillators.clear();
 }
