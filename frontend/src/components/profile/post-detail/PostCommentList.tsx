@@ -1,10 +1,12 @@
 import type { ReactNode } from "react";
 
 import UserAvatar from "../../common/UserAvatar";
+import ProfileLink from "../../common/ProfileLink";
 import type { Comment, Post } from "../../../types/post/post.types";
 import { getCommentUser } from "../profileUtils";
 
 export interface PostAuthor {
+  _id?: string;
   name?: string | null;
   profileImage?: string;
 }
@@ -14,15 +16,28 @@ interface PostCommentListProps {
   author: PostAuthor;
   comments: Comment[];
   isLoading: boolean;
+  /** Closes the modal before opening someone's profile. */
+  onOpenProfile?: () => void;
 }
 
-function CommentRow({ author, text, date }: { author?: PostAuthor; text: ReactNode; date: string }) {
+interface CommentRowProps {
+  author?: PostAuthor;
+  text: ReactNode;
+  date: string;
+  onOpenProfile?: () => void;
+}
+
+function CommentRow({ author, text, date, onOpenProfile }: CommentRowProps) {
   return (
     <div className="flex mb-4">
-      <UserAvatar name={author?.name} src={author?.profileImage} className="mr-3 size-8 ring-1 ring-border" />
+      <ProfileLink userId={author?._id} name={author?.name} onNavigate={onOpenProfile} className="mr-3 shrink-0 rounded-full">
+        <UserAvatar name={author?.name} src={author?.profileImage} className="size-8 ring-1 ring-border" />
+      </ProfileLink>
       <div>
         <p>
-          <span className="font-semibold text-sm text-foreground">{author?.name ?? "Unknown"}</span>{" "}
+          <ProfileLink userId={author?._id} name={author?.name} onNavigate={onOpenProfile} className="font-semibold text-sm text-foreground">
+            {author?.name ?? "Unknown"}
+          </ProfileLink>{" "}
           <span className="text-sm text-foreground">{text}</span>
         </p>
         <p className="text-xs text-muted-foreground mt-1">{date}</p>
@@ -32,7 +47,7 @@ function CommentRow({ author, text, date }: { author?: PostAuthor; text: ReactNo
 }
 
 /** The post caption followed by its comments. */
-export function PostCommentList({ post, author, comments, isLoading }: PostCommentListProps) {
+export function PostCommentList({ post, author, comments, isLoading, onOpenProfile }: PostCommentListProps) {
   return (
     <div className="flex-grow overflow-y-auto p-4">
       {post && (
@@ -40,6 +55,7 @@ export function PostCommentList({ post, author, comments, isLoading }: PostComme
           author={{ ...author, name: author.name ?? "User" }}
           text={post.content}
           date={post.createdAt ? new Date(post.createdAt).toLocaleString() : "Unknown date"}
+          onOpenProfile={onOpenProfile}
         />
       )}
       {isLoading ? (
@@ -55,6 +71,7 @@ export function PostCommentList({ post, author, comments, isLoading }: PostComme
             author={getCommentUser(comment)}
             text={comment.commentText}
             date={new Date(comment.createdAt).toLocaleString()}
+            onOpenProfile={onOpenProfile}
           />
         ))
       )}

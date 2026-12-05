@@ -10,6 +10,7 @@ import groupService from "../../services/chat/groupService";
 import { socket } from "../../socket/socket";
 import { useCall } from "../../context/call/callContext";
 import { ChatAvatar } from "./conversation/ChatAvatar";
+import ProfileLink from "../common/ProfileLink";
 import { ConversationHeader } from "./conversation/ConversationHeader";
 import { MessageBubble } from "./conversation/MessageBubble";
 import { ConversationEmpty, MessageList } from "./conversation/MessageList";
@@ -120,11 +121,19 @@ export default function GroupChat({ selectedGroup, onBack }: GroupChatProps) {
               isMe={isMe}
               variant="group"
               read={(message.seenBy ?? []).length > 1}
-              avatar={<ChatAvatar initials={message.senderName?.charAt(0).toUpperCase() ?? "?"} size="sm" color={senderColor} />}
+              avatar={
+                <ProfileLink userId={message.senderId} name={message.senderName} className="block rounded-full">
+                  <ChatAvatar initials={message.senderName?.charAt(0).toUpperCase() ?? "?"} size="sm" color={senderColor} />
+                </ProfileLink>
+              }
               senderLabel={
-                <p className="text-[11px] font-semibold mb-1" style={{ color: senderColor }}>
-                  {message.senderName}
-                </p>
+                <ProfileLink
+                  userId={message.senderId}
+                  name={message.senderName}
+                  className="mb-1 block w-fit text-[11px] font-semibold"
+                >
+                  <span style={{ color: senderColor }}>{message.senderName}</span>
+                </ProfileLink>
               }
             />
           );

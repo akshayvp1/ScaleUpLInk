@@ -1,6 +1,7 @@
-import { PhoneCall, Video, X } from "lucide-react";
+import { PhoneCall, UserRound, Video, X } from "lucide-react";
 
 import { Button } from "../ui/button";
+import ProfileLink from "../common/ProfileLink";
 import type { UserList } from "../../types/chat/types";
 import { useCall } from "../../context/call/callContext";
 import { ContactDetails } from "./contact/ContactDetails";
@@ -71,16 +72,16 @@ export default function ContactInfoModal({ contact, onClose }: ContactInfoModalP
             <X className="h-4 w-4" />
           </button>
           <div className="flex flex-col items-center px-6 pb-4">
-            <div className="-mt-12 h-24 w-24 overflow-hidden rounded-full border-4 border-card bg-primary/10 shadow-md">
+            <ProfileLink userId={contact._id} name={name} onNavigate={onClose} className="-mt-12 block h-24 w-24 overflow-hidden rounded-full border-4 border-card bg-primary/10 shadow-md">
               {profileImage ? (
                 <img src={profileImage} alt={name} className="h-full w-full object-cover" />
               ) : (
                 <div className="flex h-full w-full items-center justify-center text-2xl font-bold text-primary">{initials(name)}</div>
               )}
-            </div>
-            <p className="mt-3 text-lg font-bold text-foreground [font-family:var(--font-display)]">
+            </ProfileLink>
+            <ProfileLink userId={contact._id} name={name} onNavigate={onClose} className="mt-3 text-lg font-bold text-foreground [font-family:var(--font-display)]">
               {isLoading && !name ? "Loading..." : name}
-            </p>
+            </ProfileLink>
             {profession && <p className="text-sm text-muted-foreground">{profession}</p>}
             {lastSeen && <p className="mt-1 text-[11px] text-muted-foreground">{lastSeen}</p>}
           </div>
@@ -93,6 +94,9 @@ export default function ContactInfoModal({ contact, onClose }: ContactInfoModalP
           <button type="button" onClick={() => call("video")} className={callButton} aria-label={`Video call ${name}`} title="Video call">
             <Video className="h-5 w-5" />
           </button>
+          <ProfileLink userId={contact._id} name={name} onNavigate={onClose} className={`${callButton} hover:no-underline`}>
+            <UserRound className="h-5 w-5" />
+          </ProfileLink>
         </div>
 
         <ContactDetails
@@ -106,7 +110,7 @@ export default function ContactInfoModal({ contact, onClose }: ContactInfoModalP
 
         <div className="border-t border-border/70 px-4 py-3">
           <p className="px-1 text-xs text-muted-foreground">
-            Use the audio or video buttons above to call, or continue the conversation in the chat.
+            Call, view their full profile, or continue the conversation in the chat.
           </p>
         </div>
 

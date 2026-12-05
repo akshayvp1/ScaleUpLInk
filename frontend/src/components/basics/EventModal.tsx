@@ -64,7 +64,7 @@ const EventModal: React.FC<EventModalProps> = ({ event, isOpen, onClose, current
 
             <div className="flex-grow overflow-y-auto p-6">
               {activeTab === 'details' ? (
-                <EventDetailsTab event={event} seats={seats} />
+                <EventDetailsTab event={event} seats={seats} onOpenProfile={onClose} />
               ) : (
                 <EventSeatsTab
                   event={event}

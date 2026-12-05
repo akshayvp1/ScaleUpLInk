@@ -1,11 +1,11 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { Link } from "react-router-dom";
 import { Loader2, SendHorizontal } from "lucide-react";
 import { toast } from "react-hot-toast";
 
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { UserAvatar } from "../common/UserAvatar";
+import ProfileLink from "../common/ProfileLink";
 import feedService from "../../services/feed/feedService";
 import type { PostComment } from "../../types/feed.types";
 import { useCurrentUser } from "../../hooks/useCurrentUser";
@@ -89,17 +89,16 @@ export function CommentsSection({ postId, onCommentAdded }: CommentsSectionProps
         <ul className="space-y-3">
           {comments.map((comment) => {
             const author = commentAuthor(comment);
-            const profilePath = author._id === currentUser.id ? "/profile" : `/profile/${author._id}`;
             return (
               <li key={comment._id} className="flex gap-2">
-                <Link to={profilePath} className="shrink-0">
+                <ProfileLink userId={author._id} name={author.name} className="shrink-0 rounded-full">
                   <UserAvatar name={author.name} src={"profileImage" in author ? author.profileImage : undefined} className="size-8" />
-                </Link>
+                </ProfileLink>
                 <div className="min-w-0 flex-1 rounded-2xl bg-muted/60 px-3 py-2">
                   <div className="flex items-baseline justify-between gap-2">
-                    <Link to={profilePath} className="truncate text-xs font-semibold text-foreground hover:underline">
+                    <ProfileLink userId={author._id} name={author.name} className="truncate text-xs font-semibold text-foreground">
                       {author.name}
-                    </Link>
+                    </ProfileLink>
                     <span className="shrink-0 text-[11px] text-muted-foreground">{timeAgo(comment.createdAt)}</span>
                   </div>
                   <p className="mt-0.5 whitespace-pre-wrap break-words text-sm text-foreground/90">{comment.commentText}</p>

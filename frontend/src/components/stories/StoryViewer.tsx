@@ -141,7 +141,7 @@ export function StoryViewer({ groups, startGroupIndex, onClose, onViewed, onDele
         {confirmDelete && (
           <DeleteStorySheet deleting={deleting} onCancel={() => setConfirmDelete(false)} onConfirm={deleteStory} />
         )}
-        {viewers !== null && <StoryViewersSheet viewers={viewers} onClose={() => setViewers(null)} />}
+        {viewers !== null && <StoryViewersSheet viewers={viewers} onClose={() => setViewers(null)} onOpenProfile={onClose} />}
       </div>
     </div>,
     document.body

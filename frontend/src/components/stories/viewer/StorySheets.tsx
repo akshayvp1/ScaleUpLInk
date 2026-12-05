@@ -2,6 +2,7 @@ import { Loader2, X } from "lucide-react";
 
 import { Button } from "../../ui/button";
 import { UserAvatar } from "../../common/UserAvatar";
+import ProfileLink from "../../common/ProfileLink";
 import type { StoryViewer as StoryViewerUser } from "../../../types/feed.types";
 
 interface DeleteStorySheetProps {
@@ -29,7 +30,16 @@ export function DeleteStorySheet({ deleting, onCancel, onConfirm }: DeleteStoryS
 }
 
 /** Bottom sheet listing who viewed the story. */
-export function StoryViewersSheet({ viewers, onClose }: { viewers: StoryViewerUser[]; onClose: () => void }) {
+export function StoryViewersSheet({
+  viewers,
+  onClose,
+  onOpenProfile,
+}: {
+  viewers: StoryViewerUser[];
+  onClose: () => void;
+  /** Closes the story viewer before opening a viewer's profile. */
+  onOpenProfile?: () => void;
+}) {
   return (
     <div className="absolute inset-x-0 bottom-0 z-30 max-h-[60%] overflow-y-auto rounded-t-2xl bg-card p-4 text-card-foreground">
       <div className="mb-3 flex items-center justify-between">
@@ -43,9 +53,16 @@ export function StoryViewersSheet({ viewers, onClose }: { viewers: StoryViewerUs
       ) : (
         <ul className="space-y-2">
           {viewers.map((viewer) => (
-            <li key={viewer._id} className="flex items-center gap-3">
-              <UserAvatar name={viewer.name} src={viewer.profileImage} className="size-8" />
-              <span className="text-sm">{viewer.name}</span>
+            <li key={viewer._id}>
+              <ProfileLink
+                userId={viewer._id}
+                name={viewer.name}
+                onNavigate={onOpenProfile}
+                className="-mx-2 flex items-center gap-3 rounded-lg px-2 py-1.5 hover:bg-muted hover:no-underline"
+              >
+                <UserAvatar name={viewer.name} src={viewer.profileImage} className="size-8" />
+                <span className="text-sm font-medium">{viewer.name}</span>
+              </ProfileLink>
             </li>
           ))}
         </ul>

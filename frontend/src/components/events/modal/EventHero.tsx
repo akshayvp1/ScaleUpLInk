@@ -1,6 +1,8 @@
 import { format } from "date-fns";
 import { Globe, Lock, X } from "lucide-react";
-import { Avatar } from "../../ui/avatar";
+import ProfileLink from "../../common/ProfileLink";
+import { UserAvatar } from "../../common/UserAvatar";
+import { userIdOf } from "../../../lib/profilePath";
 import { Badge } from "../../ui/badge";
 import { EventMetaLine } from "../EventMetaLine";
 import type { EventModalEvent } from "./eventModalUtils";
@@ -59,19 +61,18 @@ export function EventHero({ event, onClose }: { event: EventModalEvent; onClose:
           city={event.city}
         />
 
-        <div className="mt-4 flex items-center gap-2">
-          <Avatar className="h-8 w-8 border-2 border-white/30">
-            <img
-              src={event.userImage || "/api/placeholder/100/100"}
-              alt={event.userName || "Organizer"}
-              className="h-full w-full rounded-full object-cover"
-            />
-          </Avatar>
-          <div>
-            <div className="text-xs text-white/70">Organized by</div>
-            <div className="text-sm font-medium">{event.userName || "Event Host"}</div>
-          </div>
-        </div>
+        <ProfileLink
+          userId={userIdOf(event.user_id)}
+          name={event.userName}
+          onNavigate={onClose}
+          className="mt-4 flex w-fit items-center gap-2 hover:no-underline [&:hover_.host-name]:underline"
+        >
+          <UserAvatar name={event.userName} src={event.userImage} className="size-8 border-2 border-white/30" />
+          <span>
+            <span className="block text-xs text-white/70">Organized by</span>
+            <span className="host-name block text-sm font-medium">{event.userName || "Event Host"}</span>
+          </span>
+        </ProfileLink>
       </div>
     </div>
   );

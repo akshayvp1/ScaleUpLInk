@@ -26,7 +26,9 @@ export function FeedSidebar() {
       <Card className="gap-0 overflow-hidden rounded-2xl border-border/70 py-0 shadow-soft">
         <div className="h-16 bg-gradient-to-r from-primary/70 to-sky-400/70" />
         <div className="-mt-8 flex flex-col items-center px-4 pb-4 text-center">
-          <UserAvatar name={user.name} src={user.profileImage} className="size-16 border-4 border-card" />
+          <Link to="/profile" aria-label="View your profile" className="rounded-full">
+            <UserAvatar name={user.name} src={user.profileImage} className="size-16 border-4 border-card" />
+          </Link>
           <Link to="/profile" className="mt-2 font-semibold hover:underline">
             {user.name}
           </Link>

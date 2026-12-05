@@ -1,6 +1,8 @@
 import { format } from "date-fns";
 import { Image as ImageIcon, MapPin, Navigation, ShieldAlert } from "lucide-react";
-import { Avatar } from "../../ui/avatar";
+import ProfileLink from "../../common/ProfileLink";
+import { UserAvatar } from "../../common/UserAvatar";
+import { userIdOf } from "../../../lib/profilePath";
 import type { Seat } from "../../../services/seat/seatServics";
 import { EventInfoTable, EventStatsGrid } from "./EventInfoTable";
 import { mapsSearchUrl, seatStats, type EventModalEvent } from "./eventModalUtils";
@@ -8,7 +10,14 @@ import { mapsSearchUrl, seatStats, type EventModalEvent } from "./eventModalUtil
 const FULL_DATE = "EEEE, MMM dd, yyyy";
 
 /** Everything on the "Event Details" tab of the event modal. */
-export function EventDetailsTab({ event, seats }: { event: EventModalEvent; seats: Seat[] }) {
+interface EventDetailsTabProps {
+  event: EventModalEvent;
+  seats: Seat[];
+  /** Closes the modal before opening the organizer's profile. */
+  onOpenProfile?: () => void;
+}
+
+export function EventDetailsTab({ event, seats, onOpenProfile }: EventDetailsTabProps) {
   const { capacityLabel, lowestPrice, isFree } = seatStats(event, seats);
 
   return (
@@ -74,19 +83,18 @@ export function EventDetailsTab({ event, seats }: { event: EventModalEvent; seat
 
       <div>
         <h3 className="mb-3 text-lg font-semibold">Organizer</h3>
-        <div className="flex items-center gap-3 rounded-xl border border-border bg-muted/50 p-4">
-          <Avatar className="h-10 w-10">
-            <img
-              src={event.userImage || "/api/placeholder/100/100"}
-              alt={event.userName || "Organizer"}
-              className="h-full w-full rounded-full object-cover"
-            />
-          </Avatar>
-          <div>
-            <div className="font-medium text-foreground">{event.organizer || event.userName || "Event Host"}</div>
-            <div className="text-xs text-muted-foreground">Event Organizer</div>
-          </div>
-        </div>
+        <ProfileLink
+          userId={userIdOf(event.user_id)}
+          name={event.userName}
+          onNavigate={onOpenProfile}
+          className="flex items-center gap-3 rounded-xl border border-border bg-muted/50 p-4 transition-colors hover:bg-muted hover:no-underline"
+        >
+          <UserAvatar name={event.userName} src={event.userImage} className="size-10" />
+          <span className="min-w-0 flex-1">
+            <span className="block font-medium text-foreground">{event.organizer || event.userName || "Event Host"}</span>
+            <span className="block text-xs text-muted-foreground">Event Organizer · View profile</span>
+          </span>
+        </ProfileLink>
       </div>
 
       {event.promotionalImage && (

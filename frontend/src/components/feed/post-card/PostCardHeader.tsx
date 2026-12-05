@@ -1,4 +1,3 @@
-import { Link } from "react-router-dom";
 import { Bookmark, Link2, MoreHorizontal, Trash2 } from "lucide-react";
 
 import { Button } from "../../ui/button";
@@ -11,6 +10,7 @@ import {
   DropdownMenuTrigger,
 } from "../../ui/dropdown-menu";
 import { UserAvatar } from "../../common/UserAvatar";
+import ProfileLink from "../../common/ProfileLink";
 import { ConnectButton } from "../ConnectButton";
 import type { FeedConnectionStatus, FeedPost } from "../../../types/feed.types";
 import { timeAgo } from "../../../lib/format";
@@ -27,18 +27,17 @@ interface PostCardHeaderProps {
 /** Author, timestamp, connect button and the post options menu. */
 export function PostCardHeader({ post, isOwn, onConnectionChange, onCopyLink, onToggleSave, onRequestDelete }: PostCardHeaderProps) {
   const { author } = post;
-  const profilePath = isOwn ? "/profile" : `/profile/${author._id}`;
 
   return (
     <div className="flex items-start gap-3 px-4 pt-4">
-      <Link to={profilePath} className="shrink-0">
+      <ProfileLink userId={author._id} name={author.name} className="shrink-0 rounded-full">
         <UserAvatar name={author.name} src={author.profileImage} className="size-11" />
-      </Link>
+      </ProfileLink>
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2">
-          <Link to={profilePath} className="truncate text-sm font-semibold text-foreground hover:text-primary hover:underline">
+          <ProfileLink userId={author._id} name={author.name} className="truncate text-sm font-semibold text-foreground hover:text-primary">
             {author.name}
-          </Link>
+          </ProfileLink>
           {author.role === "investor" && (
             <Badge variant="secondary" className="h-5 px-1.5 text-[10px] uppercase tracking-wide">
               Investor

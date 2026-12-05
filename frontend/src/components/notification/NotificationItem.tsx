@@ -2,11 +2,13 @@ import type { ReactNode } from "react";
 
 import type { AppNotification } from "../../services/notification/notificationService";
 import UserAvatar from "../common/UserAvatar";
+import ProfileLink from "../common/ProfileLink";
 import { cn } from "../../lib/utils";
 import { FALLBACK_NOTIFICATION_TYPE, NOTIFICATION_TYPES } from "./notificationTypes";
 import {
   getDisplayMessage,
   getPostThumbnail,
+  getSenderId,
   getSenderImage,
   getSenderName,
 } from "./notificationUtils";
@@ -29,6 +31,7 @@ export function NotificationItem({ notification, onOpen, action }: NotificationI
   };
   const thumbnail = getPostThumbnail(notification);
   const senderName = getSenderName(notification);
+  const senderId = getSenderId(notification);
   // Rows that carry their own action (connections, follows) skip the dot.
   const hasActionType = notification.type.includes("connection") || notification.type === "follow";
   const showUnreadDot = !notification.isRead && !thumbnail && !hasActionType;
@@ -42,11 +45,9 @@ export function NotificationItem({ notification, onOpen, action }: NotificationI
       )}
     >
       <div className="relative flex-shrink-0">
-        <UserAvatar
-          name={senderName}
-          src={getSenderImage(notification)}
-          className="size-11 ring-1 ring-border"
-        />
+        <ProfileLink userId={senderId} name={senderName} className="block rounded-full">
+          <UserAvatar name={senderName} src={getSenderImage(notification)} className="size-11 ring-1 ring-border" />
+        </ProfileLink>
         <span
           className={cn(
             "absolute -bottom-1 -right-1 w-5 h-5 rounded-full border-2 border-background flex items-center justify-center",
@@ -59,7 +60,9 @@ export function NotificationItem({ notification, onOpen, action }: NotificationI
 
       <div className="min-w-0 flex-grow">
         <p className="text-sm text-foreground leading-snug">
-          <span className="font-semibold">{senderName}</span>{" "}
+          <ProfileLink userId={senderId} name={senderName} className="font-semibold">
+            {senderName}
+          </ProfileLink>{" "}
           <span>{getDisplayMessage(notification)}</span>{" "}
           <span className="text-muted-foreground">{formatShortDate(notification.createdAt)}</span>
         </p>

@@ -7,6 +7,7 @@ import chatService from "../../services/chat/chatService";
 import { socket } from "../../socket/socket";
 import { useCall } from "../../context/call/callContext";
 import { ChatAvatar } from "./conversation/ChatAvatar";
+import ProfileLink from "../common/ProfileLink";
 import { ConversationHeader } from "./conversation/ConversationHeader";
 import { MessageBubble } from "./conversation/MessageBubble";
 import { ConversationEmpty, MessageList } from "./conversation/MessageList";
@@ -100,7 +101,11 @@ export default function DirectChat({ contact, currentUserId, online, isTyping, o
             message={message}
             isMe={message.senderId === currentUserId}
             read={message.seen}
-            avatar={<ChatAvatar initials={contact.name.charAt(0).toUpperCase()} src={contact.profileImage} size="sm" />}
+            avatar={
+              <ProfileLink userId={contact._id} name={contact.name} className="block rounded-full">
+                <ChatAvatar initials={contact.name.charAt(0).toUpperCase()} src={contact.profileImage} size="sm" />
+              </ProfileLink>
+            }
           />
         )}
       />

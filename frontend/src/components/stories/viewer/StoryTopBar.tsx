@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { Pause, Play, Volume2, VolumeX, X } from "lucide-react";
 
 import { UserAvatar } from "../../common/UserAvatar";
+import ProfileLink from "../../common/ProfileLink";
 import type { StoryGroup } from "../../../types/feed.types";
 import { timeAgo } from "../../../lib/format";
 
@@ -47,11 +48,20 @@ export function StoryTopBar(props: StoryTopBarProps) {
         ))}
       </div>
       <div className="mt-3 flex items-center gap-2">
-        <UserAvatar name={group.user.name} src={group.user.profileImage} className="size-8 ring-1 ring-white/40" />
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-semibold text-white">{group.isOwn ? "Your story" : group.user.name}</p>
-          <p className="text-[11px] text-white/70">{timeAgo(props.createdAt)}</p>
-        </div>
+        <ProfileLink
+          userId={group.user._id}
+          name={group.user.name}
+          onNavigate={props.onClose}
+          className="flex min-w-0 flex-1 items-center gap-2 hover:no-underline [&:hover_.story-author]:underline"
+        >
+          <UserAvatar name={group.user.name} src={group.user.profileImage} className="size-8 ring-1 ring-white/40" />
+          <span className="min-w-0">
+            <span className="story-author block truncate text-sm font-semibold text-white">
+              {group.isOwn ? "Your story" : group.user.name}
+            </span>
+            <span className="block text-[11px] text-white/70">{timeAgo(props.createdAt)}</span>
+          </span>
+        </ProfileLink>
         {isVideo && (
           <IconButton label={muted ? "Unmute" : "Mute"} onClick={props.onToggleMuted}>
             {muted ? <VolumeX /> : <Volume2 />}

@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { Navigate, useNavigate, useParams } from "react-router-dom";
 import { useSelector } from "react-redux";
 import { ArrowLeft, Lock, User } from "lucide-react";
 
@@ -18,6 +18,7 @@ import { usePostComments } from "../profile/usePostComments";
 import { useProfileConnection } from "../profile/useProfileConnection";
 import { useProfilePosts } from "../profile/useProfilePosts";
 import { useUserProfile } from "../profile/useUserProfile";
+import { useCurrentUser } from "../../hooks/useCurrentUser";
 
 const OtherProfileComponent: React.FC = () => {
   const { id: userId } = useParams<{ id: string }>();
@@ -148,4 +149,12 @@ const OtherProfileComponent: React.FC = () => {
   );
 };
 
-export default OtherProfileComponent;
+/** Your own id opens your editable profile instead of the visitor view. */
+const UserProfileRoute: React.FC = () => {
+  const { id } = useParams<{ id: string }>();
+  const { id: currentUserId } = useCurrentUser();
+  if (id && currentUserId && id === currentUserId) return <Navigate to="/profile" replace />;
+  return <OtherProfileComponent key={id} />;
+};
+
+export default UserProfileRoute;

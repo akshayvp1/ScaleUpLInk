@@ -68,7 +68,13 @@ export function PostDetailModal({
             {/* Keyed by post so the menu closes when another post opens. */}
             {onDelete && <OwnerMenu key={post?._id} onDelete={onDelete} />}
           </div>
-          <PostCommentList post={post} author={author} comments={comments} isLoading={isLoadingComments} />
+          <PostCommentList
+            post={post}
+            author={author}
+            comments={comments}
+            isLoading={isLoadingComments}
+            onOpenProfile={onClose}
+          />
           <PostDetailActions key={post?._id} post={post} {...handlers} />
         </div>
         <button
