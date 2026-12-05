@@ -9,71 +9,18 @@ import CommentRepository from "../../repositories/comment/commentRepository";
 import ShareRepository from "../../repositories/share/shareRepository";
 import { IPost } from "../../interfaces/IPost";
 import { IComment } from "../../interfaces/IComment";
+import { FeedPage, FeedPost, FeedPostRow } from "../../interfaces/IFeed";
+import { ForbiddenError, NotFoundError } from "../../utils/error";
 import {
-  CreatePostInput,
-  FeedConnectionStatus,
-  FeedPage,
-  FeedPost,
-  FeedPostRow,
-} from "../../interfaces/IFeed";
-import { BadRequestError, ForbiddenError, NotFoundError } from "../../utils/error";
+  assertObjectId,
+  decodeCursor,
+  encodeCursor,
+  parseCommentText,
+  parseCreatePostInput,
+} from "./postInput";
+import { mapConnectionsByUser, toFeedPost } from "./feedMapper";
 
-const MAX_CONTENT_LENGTH = 5000;
-const MAX_COMMENT_LENGTH = 1000;
-const MAX_HASHTAGS = 10;
-
-const assertObjectId = (value: string | undefined, label: string): string => {
-  if (!value || !Types.ObjectId.isValid(value)) throw new BadRequestError(`Invalid ${label}`);
-  return value;
-};
-
-const normalizeHashtags = (value: unknown): string[] => {
-  if (!Array.isArray(value)) return [];
-  const tags = value
-    .filter((tag): tag is string => typeof tag === "string")
-    .map((tag) => tag.replace(/^#+/, "").trim().toLowerCase())
-    .filter((tag) => /^[\p{L}\p{N}_-]{1,40}$/u.test(tag));
-  return [...new Set(tags)].slice(0, MAX_HASHTAGS);
-};
-
-/** Validates a create-post request body. Accepts `caption` (legacy) or `content`. */
-export const parseCreatePostInput = (body: unknown): CreatePostInput => {
-  const raw = (body ?? {}) as Record<string, unknown>;
-  const contentSource = raw.content ?? raw.caption ?? "";
-  if (typeof contentSource !== "string") throw new BadRequestError("Post text must be a string");
-
-  const content = contentSource.trim();
-  if (content.length > MAX_CONTENT_LENGTH) {
-    throw new BadRequestError(`Post text cannot exceed ${MAX_CONTENT_LENGTH} characters`);
-  }
-
-  let mediaUrl: string | undefined;
-  if (raw.mediaUrl !== undefined && raw.mediaUrl !== null && raw.mediaUrl !== "") {
-    if (typeof raw.mediaUrl !== "string" || !/^https:\/\/\S+$/i.test(raw.mediaUrl)) {
-      throw new BadRequestError("Media must be a valid https URL");
-    }
-    mediaUrl = raw.mediaUrl;
-  }
-
-  const mediaType = raw.mediaType === "video" ? "video" : "image";
-
-  if (!content && !mediaUrl) throw new BadRequestError("Add some text or media to your post");
-
-  return { content, mediaUrl, mediaType, hashtags: normalizeHashtags(raw.hashtags) };
-};
-
-const encodeCursor = (row: FeedPostRow): string =>
-  `${new Date(row.createdAt).toISOString()}_${row._id.toString()}`;
-
-const decodeCursor = (cursor?: string): { createdAt: Date; id: Types.ObjectId } | undefined => {
-  if (!cursor) return undefined;
-  const [iso, id] = cursor.split("_");
-  const createdAt = new Date(iso ?? "");
-  if (!id || !Types.ObjectId.isValid(id) || Number.isNaN(createdAt.getTime())) {
-    throw new BadRequestError("Invalid cursor");
-  }
-  return { createdAt, id: new Types.ObjectId(id) };
-};
+export { parseCreatePostInput };
 
 @injectable()
 class PostService implements IPostService {
@@ -130,13 +77,7 @@ class PostService implements IPostService {
 
   async addComment(postId: string, userId: string, commentText: unknown): Promise<IComment> {
     await this.getPostOwnerOrThrow(postId);
-    if (typeof commentText !== "string" || !commentText.trim()) {
-      throw new BadRequestError("Comment cannot be empty");
-    }
-    if (commentText.length > MAX_COMMENT_LENGTH) {
-      throw new BadRequestError(`Comment cannot exceed ${MAX_COMMENT_LENGTH} characters`);
-    }
-    return this.commentRepository.addComment(postId, userId, commentText.trim());
+    return this.commentRepository.addComment(postId, userId, parseCommentText(commentText));
   }
 
   async getComments(postId: string): Promise<IComment[]> {
@@ -162,8 +103,6 @@ class PostService implements IPostService {
   async getShareDetails(postId: string, sharedBy?: string) {
     return this.shareRepository.getShareDetails(postId, sharedBy);
   }
-
-  // ---------------------------------------------------------------------------
 
   private async getPostOwnerOrThrow(postId: string): Promise<string> {
     const ownerId = await this.postRepository.findOwnerId(assertObjectId(postId, "post id"));
@@ -207,48 +146,13 @@ class PostService implements IPostService {
       this.connectionRepository.findAllBetween(viewerId, authorIds),
     ]);
 
-    const savedSet = new Set(savedIds.map((id) => id.toString()));
-    const connectionByUser = new Map<string, FeedConnectionStatus>();
-    for (const connection of connections) {
-      const requester = connection.requester.toString();
-      const other = requester === viewerId ? connection.recipient.toString() : requester;
-      connectionByUser.set(other, {
-        status: connection.status,
-        connectionId: connection._id.toString(),
-        isRequester: requester === viewerId,
-      });
-    }
-
-    return rows.map((row) => {
-      const authorId = row.author._id.toString();
-      const author = {
-        _id: authorId,
-        name: row.author.name,
-        profileImage: row.author.profileImage,
-        profession: row.author.profession,
-        role: row.author.role,
-      };
-      const id = row._id.toString();
-
-      return {
-        _id: id,
-        content: row.content ?? "",
-        media: row.media ?? [],
-        mediaType: row.mediaType ?? (row.media?.length ? "image" : "none"),
-        postTag: row.postTag ?? [],
-        totalLikes: row.totalLikes ?? 0,
-        totalComments: row.totalComments ?? 0,
-        totalShare: row.totalShare ?? 0,
-        createdAt: row.createdAt,
-        updatedAt: row.updatedAt,
-        author,
-        userid: author,
-        isLiked: likedIds.has(id),
-        isSaved: savedSet.has(id),
-        connectionStatus:
-          authorId === viewerId ? { status: "self" } : connectionByUser.get(authorId) ?? { status: "none" },
-      };
-    });
+    const ctx = {
+      viewerId,
+      likedIds,
+      savedIds: new Set(savedIds.map((id) => id.toString())),
+      connectionByUser: mapConnectionsByUser(connections, viewerId),
+    };
+    return rows.map((row) => toFeedPost(row, ctx));
   }
 }
 

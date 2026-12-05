@@ -1,15 +1,13 @@
-// backend/src/repositories/payment/PaymentRepository.ts
 import { injectable } from "tsyringe";
+import { ClientSession } from "mongoose";
 import { IPaymentRepository } from "./interface/IPaymentRepository";
 import { BookingsModel } from "../../models/bookingModel";
-import { EventModel } from "../../models/eventModel"; // adjust path if different
+import { EventModel } from "../../models/eventModel";
 import { StripeEventModel } from "../../models/stripeEventModel";
 import { IBooking } from "../../interfaces/IBooking";
-import { ClientSession } from "mongoose";
+import { countAdmittedSeats, isDuplicateKeyError, withRepoError } from "./repositoryErrors";
 
-function isDuplicateKeyError(error: unknown): boolean {
-  return typeof error === "object" && error !== null && "code" in error && (error as { code?: number }).code === 11000;
-}
+const TERMINAL_STATUSES = ["paid", "refunded"];
 
 @injectable()
 class PaymentRepository implements IPaymentRepository {
@@ -37,53 +35,29 @@ class PaymentRepository implements IPaymentRepository {
     }
   }
 
-  async claimStripeEvent(
-    eventId: string,
-    type: string,
-    session?: ClientSession
-  ): Promise<boolean> {
-    try {
-      await StripeEventModel.create([{ eventId, type }], { session });
-      return true;
-    } catch (error: unknown) {
-      if (isDuplicateKeyError(error)) return false;
-      console.error("Error recording Stripe event:", error);
-      throw new Error(
-        `Failed to record Stripe event: ${error instanceof Error ? error.message : "Unknown error"}`
-      );
-    }
+  /** Records a Stripe event id; returns false when it was already processed. */
+  async claimStripeEvent(eventId: string, type: string, session?: ClientSession): Promise<boolean> {
+    return withRepoError("Error recording Stripe event:", "Failed to record Stripe event", async () => {
+      try {
+        await StripeEventModel.create([{ eventId, type }], { session });
+        return true;
+      } catch (error: unknown) {
+        if (isDuplicateKeyError(error)) return false;
+        throw error;
+      }
+    });
   }
 
   async findPendingEvent(eventId: string): Promise<IBooking[]> {
-    try {
-      return await BookingsModel.find({
-        eventId: eventId,
-        paymentStatus: "pending",
-      }).exec();
-    } catch (error: unknown) {
-      console.error("Error finding pending payments for event:", error);
-      throw new Error(
-        `Failed to find pending payments: ${error instanceof Error ? error.message : "Unknown error"}`
-      );
-    }
+    return withRepoError("Error finding pending payments for event:", "Failed to find pending payments", () =>
+      BookingsModel.find({ eventId, paymentStatus: "pending" }).exec()
+    );
   }
 
-  async findPendingEventForUser(
-    eventId: string,
-    userId: string
-  ): Promise<IBooking[]> {
-    try {
-      return await BookingsModel.find({
-        eventId,
-        userId,
-        paymentStatus: "pending",
-      }).exec();
-    } catch (error: unknown) {
-      console.error("Error finding pending payments for user:", error);
-      throw new Error(
-        `Failed to find pending payments: ${error instanceof Error ? error.message : "Unknown error"}`
-      );
-    }
+  async findPendingEventForUser(eventId: string, userId: string): Promise<IBooking[]> {
+    return withRepoError("Error finding pending payments for user:", "Failed to find pending payments", () =>
+      BookingsModel.find({ eventId, userId, paymentStatus: "pending" }).exec()
+    );
   }
 
   async updatePayment(
@@ -91,127 +65,69 @@ class PaymentRepository implements IPaymentRepository {
     update: Partial<IBooking>,
     session?: ClientSession
   ): Promise<IBooking | null> {
-    try {
+    return withRepoError("Error updating payment:", "Failed to update payment", async () => {
       const options = session ? { session, new: true } : { new: true };
       const isCompletingPayment = update.paymentStatus === "paid";
-      const isFailingPayment = update.paymentStatus === "failed";
+      const isTerminalUpdate = isCompletingPayment || update.paymentStatus === "failed";
 
       // Terminal states are monotonic: a retried success must not increment
       // attendees twice or resurrect a refunded booking, and a failed event
       // must never downgrade a paid/refunded booking.
-      const filter = isCompletingPayment
-        ? { stripeSessionId: paymentIntentId, paymentStatus: { $nin: ["paid", "refunded"] } }
-        : isFailingPayment
-          ? { stripeSessionId: paymentIntentId, paymentStatus: { $nin: ["paid", "refunded"] } }
-          : { stripeSessionId: paymentIntentId };
+      const filter = isTerminalUpdate
+        ? { stripeSessionId: paymentIntentId, paymentStatus: { $nin: TERMINAL_STATUSES } }
+        : { stripeSessionId: paymentIntentId };
 
-      let payment = await BookingsModel.findOneAndUpdate(filter, { $set: update }, options).exec();
+      const payment = await BookingsModel.findOneAndUpdate(filter, { $set: update }, options).exec();
 
       if (payment && isCompletingPayment) {
-        // Tickets are the source of truth for how many people were admitted.
-        // Legacy `seats`/`quantity` fallbacks are kept only for old bookings.
-        const seatCount = Array.isArray(payment.tickets) && payment.tickets.length > 0
-          ? payment.tickets.length
-          : Array.isArray((payment as any).seats) && (payment as any).seats.length > 0
-            ? (payment as any).seats.length
-            : ((payment as any).quantity ?? 1);
-
         await EventModel.findByIdAndUpdate(
           payment.eventId,
-          { $inc: { attendees: seatCount } },
+          { $inc: { attendees: countAdmittedSeats(payment) } },
           session ? { session } : undefined
         ).exec();
-      } else if (!payment && (isCompletingPayment || isFailingPayment)) {
+      } else if (!payment && isTerminalUpdate) {
         // Nothing matched because the booking was already in a terminal state
         // (not because it is missing) — return the current doc so callers do
         // not treat this idempotent no-op as "booking not found".
-        payment = await BookingsModel.findOne({ stripeSessionId: paymentIntentId }).exec();
+        return BookingsModel.findOne({ stripeSessionId: paymentIntentId }).exec();
       }
 
       return payment;
-    } catch (error: unknown) {
-      console.error("Error updating payment:", error);
-      throw new Error(
-        `Failed to update payment: ${error instanceof Error ? error.message : "Unknown error"}`
-      );
-    }
+    });
   }
 
   async getPaymentByIntentId(paymentIntentId: string): Promise<IBooking | null> {
-    try {
-      return await BookingsModel.findOne({ stripeSessionId: paymentIntentId }).exec();
-    } catch (error: unknown) {
-      console.error("Error fetching payment by intent ID:", error);
-      throw new Error(
-        `Failed to fetch payment: ${error instanceof Error ? error.message : "Unknown error"}`
-      );
-    }
+    return withRepoError("Error fetching payment by intent ID:", "Failed to fetch payment", () =>
+      BookingsModel.findOne({ stripeSessionId: paymentIntentId }).exec()
+    );
   }
 
   async findByBookingId(bookingId: string): Promise<IBooking | null> {
-    try {
-      return await BookingsModel.findOne({ bookingId }).exec();
-    } catch (error: unknown) {
-      console.error("Error fetching booking by bookingId:", error);
-      throw new Error(
-        `Failed to fetch booking: ${error instanceof Error ? error.message : "Unknown error"}`
-      );
-    }
+    return withRepoError("Error fetching booking by bookingId:", "Failed to fetch booking", () =>
+      BookingsModel.findOne({ bookingId }).exec()
+    );
   }
 
   async findTicketByQrCode(qrCode: string): Promise<IBooking | null> {
-    try {
-      return await BookingsModel.findOne({
-        "tickets.uniqueQrCode": qrCode,
-      }).exec();
-    } catch (error: unknown) {
-      console.error("Error fetching ticket by QR code:", error);
-      throw new Error(
-        `Failed to fetch ticket: ${error instanceof Error ? error.message : "Unknown error"}`
-      );
-    }
+    return withRepoError("Error fetching ticket by QR code:", "Failed to fetch ticket", () =>
+      BookingsModel.findOne({ "tickets.uniqueQrCode": qrCode }).exec()
+    );
   }
 
-  async markTicketUsed(
-    bookingId: string,
-    qrCode: string
-  ): Promise<IBooking | null> {
-    try {
-      return await BookingsModel.findOneAndUpdate(
-        {
-          bookingId,
-          tickets: {
-            $elemMatch: {
-              uniqueQrCode: qrCode,
-              status: "active",
-            },
-          },
-        },
-        {
-          $set: { "tickets.$.status": "used" },
-        },
+  async markTicketUsed(bookingId: string, qrCode: string): Promise<IBooking | null> {
+    return withRepoError("Error marking ticket used:", "Failed to mark ticket used", () =>
+      BookingsModel.findOneAndUpdate(
+        { bookingId, tickets: { $elemMatch: { uniqueQrCode: qrCode, status: "active" } } },
+        { $set: { "tickets.$.status": "used" } },
         { new: true }
-      ).exec();
-    } catch (error: unknown) {
-      console.error("Error marking ticket used:", error);
-      throw new Error(
-        `Failed to mark ticket used: ${error instanceof Error ? error.message : "Unknown error"}`
-      );
-    }
+      ).exec()
+    );
   }
 
   async findStalePayments(status: string, staleDate: Date): Promise<IBooking[]> {
-    try {
-      return await BookingsModel.find({
-        paymentStatus: status,
-        updatedAt: { $lte: staleDate },
-      }).exec();
-    } catch (error: unknown) {
-      console.error("Error finding stale payments:", error);
-      throw new Error(
-        `Failed to find stale payments: ${error instanceof Error ? error.message : "Unknown error"}`
-      );
-    }
+    return withRepoError("Error finding stale payments:", "Failed to find stale payments", () =>
+      BookingsModel.find({ paymentStatus: status, updatedAt: { $lte: staleDate } }).exec()
+    );
   }
 }
 

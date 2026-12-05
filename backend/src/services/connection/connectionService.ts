@@ -57,179 +57,92 @@ class ConnectionService {
     }
   }
 
-  async sendRequest(
-    requesterId: string,
-    recipientId: string
+  /** Loads a still-pending request, checking that `userId` is on the expected side of it. */
+  private async findPendingFor(
+    connectionId: string,
+    userId: string,
+    side: "requester" | "recipient"
   ) {
+    const connection = await this.connectionRepository.findById(connectionId);
+
+    if (!connection) throw new Error(ConnectionErrors.NOT_FOUND);
+    if (connection[side].toString() !== userId) throw new Error(ConnectionErrors.FORBIDDEN);
+    if (connection.status !== "pending") throw new Error(ConnectionErrors.ALREADY_RESOLVED);
+
+    return connection;
+  }
+
+  async sendRequest(requesterId: string, recipientId: string) {
     if (requesterId === recipientId) {
       throw new Error(ConnectionErrors.CANNOT_CONNECT_SELF);
     }
 
-    const existing =
-      await this.connectionRepository.findBetween(
-        requesterId,
-        recipientId
-      );
+    const existing = await this.connectionRepository.findBetween(requesterId, recipientId);
 
     if (existing) {
       if (existing.status === "pending") {
-        throw new Error(
-          ConnectionErrors.REQUEST_ALREADY_PENDING
-        );
+        throw new Error(ConnectionErrors.REQUEST_ALREADY_PENDING);
       }
-
       if (existing.status === "accepted") {
-        throw new Error(
-          ConnectionErrors.ALREADY_CONNECTED
-        );
+        throw new Error(ConnectionErrors.ALREADY_CONNECTED);
       }
-
-      // Existing request was rejected.
-      // Allow the user to send a new request.
+      // A rejected request may be sent again.
       if (existing.status === "rejected") {
-        await this.connectionRepository.deleteById(
-          existing._id.toString()
-        );
+        await this.connectionRepository.deleteById(existing._id.toString());
       }
     }
 
     await this.assertCanConnect(requesterId, recipientId);
 
-    return await this.connectionRepository.create(
-      requesterId,
-      recipientId
-    );
+    return await this.connectionRepository.create(requesterId, recipientId);
   }
 
-  async respondToRequest(
-    connectionId: string,
-    recipientId: string,
-    accept: boolean
-  ) {
-    const connection =
-      await this.connectionRepository.findById(
-        connectionId
-      );
-
-    if (!connection) {
-      throw new Error(ConnectionErrors.NOT_FOUND);
-    }
-
-    if (
-      connection.recipient.toString() !== recipientId
-    ) {
-      throw new Error(ConnectionErrors.FORBIDDEN);
-    }
-
-    if (connection.status !== "pending") {
-      throw new Error(
-        ConnectionErrors.ALREADY_RESOLVED
-      );
-    }
+  async respondToRequest(connectionId: string, recipientId: string, accept: boolean) {
+    const connection = await this.findPendingFor(connectionId, recipientId, "recipient");
 
     if (accept) {
       await this.assertCanConnect(recipientId, connection.requester.toString());
     }
 
-    const status: ConnectionStatus = accept
-      ? "accepted"
-      : "rejected";
+    const status: ConnectionStatus = accept ? "accepted" : "rejected";
 
-    return await this.connectionRepository.updateStatus(
-      connectionId,
-      status
-    );
+    return await this.connectionRepository.updateStatus(connectionId, status);
   }
 
-  async cancelRequest(
-    connectionId: string,
-    requesterId: string
-  ): Promise<void> {
-    const connection =
-      await this.connectionRepository.findById(
-        connectionId
-      );
+  async cancelRequest(connectionId: string, requesterId: string): Promise<void> {
+    await this.findPendingFor(connectionId, requesterId, "requester");
+    await this.connectionRepository.deleteById(connectionId);
+  }
+
+  async removeConnection(userId: string, otherUserId: string): Promise<void> {
+    await this.connectionRepository.deleteBetween(userId, otherUserId);
+  }
+
+  async getStatus(userId: string, otherUserId: string) {
+    const connection = await this.connectionRepository.findBetween(userId, otherUserId);
 
     if (!connection) {
-      throw new Error(ConnectionErrors.NOT_FOUND);
-    }
-
-    if (
-      connection.requester.toString() !== requesterId
-    ) {
-      throw new Error(ConnectionErrors.FORBIDDEN);
-    }
-
-    if (connection.status !== "pending") {
-      throw new Error(
-        ConnectionErrors.ALREADY_RESOLVED
-      );
-    }
-
-    await this.connectionRepository.deleteById(
-      connectionId
-    );
-  }
-
-  async removeConnection(
-    userId: string,
-    otherUserId: string
-  ): Promise<void> {
-    await this.connectionRepository.deleteBetween(
-      userId,
-      otherUserId
-    );
-  }
-
-  async getStatus(
-    userId: string,
-    otherUserId: string
-  ) {
-    const connection =
-      await this.connectionRepository.findBetween(
-        userId,
-        otherUserId
-      );
-
-    if (!connection) {
-      return {
-        status: "none" as const,
-      };
+      return { status: "none" as const };
     }
 
     return {
       status: connection.status,
       connectionId: connection._id.toString(),
-      isRequester:
-        connection.requester.toString() === userId,
+      isRequester: connection.requester.toString() === userId,
     };
   }
 
   async getPendingRequests(userId: string) {
-    return await this.connectionRepository.getPendingForUser(
-      userId
-    );
+    return await this.connectionRepository.getPendingForUser(userId);
   }
 
   async getConnections(userId: string) {
-    return await this.connectionRepository.getAcceptedConnections(
-      userId
-    );
+    return await this.connectionRepository.getAcceptedConnections(userId);
   }
 
-  /**
-   * Used to determine whether two users
-   * are allowed to chat with each other.
-   */
-  async areConnected(
-    userA: string,
-    userB: string
-  ): Promise<boolean> {
-    const connection =
-      await this.connectionRepository.findBetween(
-        userA,
-        userB
-      );
+  /** Used to determine whether two users are allowed to chat with each other. */
+  async areConnected(userA: string, userB: string): Promise<boolean> {
+    const connection = await this.connectionRepository.findBetween(userA, userB);
 
     return connection?.status === "accepted";
   }

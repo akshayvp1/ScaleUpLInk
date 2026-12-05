@@ -21,7 +21,7 @@ vi.mock("../../src/redux/app/store", () => ({
 
 import authService from "../../src/services/user/authService";
 
-describe("user auth password reset flow", () => {
+describe("user auth service", () => {
   beforeEach(() => {
     mocks.sharedPost.mockReset();
     mocks.investorPost.mockReset();
@@ -61,70 +61,6 @@ describe("user auth password reset flow", () => {
         }),
       })
     );
-  });
-
-  it("returns the reset token from forgot-password OTP verification", async () => {
-    mocks.sharedPost.mockResolvedValue({
-      data: {
-        success: true,
-        message: "OTP verified successfully",
-        resetToken: "reset-token",
-      },
-    });
-
-    await expect(
-      authService.verifyforgotOtp("phase1@example.com", "123456")
-    ).resolves.toEqual({
-      success: true,
-      message: "OTP verified successfully",
-      resetToken: "reset-token",
-    });
-    expect(mocks.sharedPost).toHaveBeenCalledWith("/forgot-password-otp", {
-      email: "phase1@example.com",
-      otp: "123456",
-    });
-  });
-
-  it("sends the reset token with the new password", async () => {
-    mocks.sharedPost.mockResolvedValue({ data: { success: true } });
-
-    await authService.changePassword(
-      "phase1@example.com",
-      "NewPassword1!",
-      "reset-token"
-    );
-
-    expect(mocks.sharedPost).toHaveBeenCalledWith("/change-password", {
-      email: "phase1@example.com",
-      newPassword: "NewPassword1!",
-      resetToken: "reset-token",
-    });
-  });
-
-  it("surfaces change-password failures", async () => {
-    mocks.sharedPost.mockRejectedValue({
-      isAxiosError: true,
-      response: { data: { message: "Invalid password reset token" } },
-    });
-
-    await expect(
-      authService.changePassword(
-        "phase1@example.com",
-        "NewPassword1!",
-        "expired-token"
-      )
-    ).rejects.toThrow("Invalid password reset token");
-  });
-
-  it("surfaces forgot-password failures", async () => {
-    mocks.sharedPost.mockRejectedValue({
-      isAxiosError: true,
-      response: { data: { message: "Failed to send OTP" } },
-    });
-
-    await expect(
-      authService.forgotPassword("phase1@example.com")
-    ).rejects.toThrow("Failed to send OTP");
   });
 
   it("preserves the selected role while sending an OTP", async () => {

@@ -1,131 +1,18 @@
 import { inject, injectable } from "tsyringe";
 import Stripe from "stripe";
-
 import stripe from "../../config/stripe";
 import SubscriptionRepository from "../../repositories/subscription/subscriptionRepository";
 import PlatformRepository, { PlanInput } from "../../repositories/platform/platformRepository";
 import SettingsService from "../platform/settingsService";
-import { IUser } from "../../interfaces/IUser";
-import { ISubscriptionPlan } from "../../models/subscriptionPlanModel";
-import { PLAN_CODE_PATTERN, SUBSCRIPTION_PAYMENT_KIND } from "../../constants/subscription";
+import { SUBSCRIPTION_PAYMENT_KIND } from "../../constants/subscription";
 import { BadRequestError, ForbiddenError, NotFoundError } from "../../utils/error";
+import { PublicPlan, SubscriptionStatus, describeSubscription, hasActiveSubscription } from "./subscriptionStatus";
+import { nextBillingPeriod, toPublicPlan } from "./subscriptionStatus";
+import { parsePlanInput } from "./planInput";
 
-const DAY_MS = 24 * 60 * 60 * 1000;
-
-export interface SubscriptionStatus {
-  plan: string;
-  planName: string | null;
-  isActive: boolean;
-  currentPeriodEnd: Date | null;
-  freeInvestorConnectionLimit: number;
-}
-
-export interface PublicPlan {
-  id: string;
-  code: string;
-  name: string;
-  description: string;
-  price: number;
-  currency: string;
-  durationDays: number;
-  features: string[];
-  isFeatured: boolean;
-  isActive: boolean;
-  sortOrder: number;
-}
-
-/** True when the user has a paid plan that has not expired yet. */
-export const hasActiveSubscription = (user: Pick<IUser, "subscription"> | null | undefined, now = new Date()): boolean => {
-  const end = user?.subscription?.currentPeriodEnd;
-  return Boolean(user?.subscription?.plan && user.subscription.plan !== "free" && end && new Date(end).getTime() > now.getTime());
-};
-
-export const describeSubscription = (
-  user: Pick<IUser, "subscription"> | null,
-  freeInvestorConnectionLimit: number
-): SubscriptionStatus => {
-  const isActive = hasActiveSubscription(user);
-  return {
-    plan: isActive ? user?.subscription?.plan ?? "free" : "free",
-    planName: isActive ? user?.subscription?.planName ?? null : null,
-    isActive,
-    currentPeriodEnd: isActive ? user?.subscription?.currentPeriodEnd ?? null : null,
-    freeInvestorConnectionLimit,
-  };
-};
-
-export const toPublicPlan = (plan: ISubscriptionPlan): PublicPlan => ({
-  id: plan._id.toString(),
-  code: plan.code,
-  name: plan.name,
-  description: plan.description ?? "",
-  price: plan.price,
-  currency: plan.currency,
-  durationDays: plan.durationDays,
-  features: plan.features ?? [],
-  isFeatured: Boolean(plan.isFeatured),
-  isActive: Boolean(plan.isActive),
-  sortOrder: plan.sortOrder ?? 0,
-});
-
-/** Validates an admin plan payload. `partial` allows updates that only touch some fields. */
-export const parsePlanInput = (body: unknown, partial = false): Partial<PlanInput> => {
-  if (!body || typeof body !== "object") throw new BadRequestError("Plan details are required");
-  const input = body as Record<string, unknown>;
-  const result: Partial<PlanInput> = {};
-  const required = (key: string) => !partial || input[key] !== undefined;
-
-  if (required("code")) {
-    const code = typeof input.code === "string" ? input.code.trim().toLowerCase() : "";
-    if (!PLAN_CODE_PATTERN.test(code)) {
-      throw new BadRequestError("Plan code must be 2–40 lowercase letters, numbers or dashes (e.g. quarterly)");
-    }
-    if (code === "free") throw new BadRequestError('"free" is reserved');
-    result.code = code;
-  }
-  if (required("name")) {
-    const name = typeof input.name === "string" ? input.name.trim() : "";
-    if (name.length < 2 || name.length > 60) throw new BadRequestError("Plan name must be 2–60 characters");
-    result.name = name;
-  }
-  if (input.description !== undefined) {
-    if (typeof input.description !== "string" || input.description.length > 240) {
-      throw new BadRequestError("Description must be at most 240 characters");
-    }
-    result.description = input.description.trim();
-  }
-  if (required("price")) {
-    const price = Number(input.price);
-    if (!Number.isFinite(price) || price < 1 || price > 1_000_000) throw new BadRequestError("Price must be between 1 and 1,000,000");
-    result.price = Math.round(price * 100) / 100;
-  }
-  if (required("durationDays")) {
-    const days = Number(input.durationDays);
-    if (!Number.isInteger(days) || days < 1 || days > 3650) throw new BadRequestError("Duration must be 1–3650 days");
-    result.durationDays = days;
-  }
-  if (input.features !== undefined) {
-    if (!Array.isArray(input.features)) throw new BadRequestError("Features must be a list");
-    result.features = input.features
-      .filter((feature): feature is string => typeof feature === "string")
-      .map((feature) => feature.trim())
-      .filter(Boolean)
-      .slice(0, 12)
-      .map((feature) => feature.slice(0, 120));
-  }
-  for (const flag of ["isActive", "isFeatured"] as const) {
-    if (input[flag] !== undefined) {
-      if (typeof input[flag] !== "boolean") throw new BadRequestError(`${flag} must be true or false`);
-      result[flag] = input[flag] as boolean;
-    }
-  }
-  if (input.sortOrder !== undefined) {
-    const order = Number(input.sortOrder);
-    if (!Number.isInteger(order)) throw new BadRequestError("Sort order must be a whole number");
-    result.sortOrder = order;
-  }
-  return result;
-};
+export type { PublicPlan, SubscriptionStatus } from "./subscriptionStatus";
+export { describeSubscription, hasActiveSubscription, toPublicPlan } from "./subscriptionStatus";
+export { parsePlanInput } from "./planInput";
 
 @injectable()
 class SubscriptionService {
@@ -293,11 +180,7 @@ class SubscriptionService {
     let durationDays = payment.durationDays;
     if (!durationDays) durationDays = (await this.platformRepository.findPlanByCode(payment.plan))?.durationDays ?? 30;
 
-    // Renewing early extends the current period instead of overwriting it.
-    const currentEnd = user?.subscription?.currentPeriodEnd ? new Date(user.subscription.currentPeriodEnd) : null;
-    const periodStart = currentEnd && currentEnd.getTime() > now.getTime() ? currentEnd : now;
-    const periodEnd = new Date(periodStart.getTime() + durationDays * DAY_MS);
-
+    const { periodStart, periodEnd } = nextBillingPeriod(user?.subscription?.currentPeriodEnd, durationDays, now);
     await this.subscriptionRepository.setPaymentPeriod(payment._id, periodStart, periodEnd);
     await this.subscriptionRepository.updateUserSubscription(userId, {
       plan: payment.plan,

@@ -1,129 +1,78 @@
-import { useState } from "react";
-import { motion } from "framer-motion";
+import { useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { AlertCircle, CheckCircle2, KeyRound } from "lucide-react";
+import { KeyRound } from "lucide-react";
 
 import { Input } from "../ui/input";
 import { Button } from "../ui/button";
-import { Alert, AlertDescription, AlertTitle } from "../ui/alert";
-import { AuthLayout } from "../auth/AuthLayout";
-import { AuthHeader } from "../auth/AuthHeader";
+import { AuthCard } from "../auth/AuthCard";
+import { FormAlert } from "../auth/FormAlert";
 import { FormField } from "../auth/FormField";
-import authService from "../../services/user/authService";
+import passwordResetApi from "../../services/auth/passwordResetApi";
+import { passwordResetSession } from "../../lib/passwordResetSession";
+import { getErrorMessage } from "../../lib/apiError";
 
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+
+/** Step 1 of 3: ask for the account email and send a reset code. */
 export default function ForgotPasswordEmailPage() {
-  const [email, setEmail] = useState<string>("");
-  const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
-  const [successMessage, setSuccessMessage] = useState<string | null>(null);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const navigate = useNavigate();
+  const [email, setEmail] = useState(passwordResetSession.email() ?? "");
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-  const handleEmailChange = (event: React.ChangeEvent<HTMLInputElement>) => {
-    setEmail(event.target.value);
-    if (errorMessage || successMessage) {
-      setErrorMessage(null);
-      setSuccessMessage(null);
-    }
-  };
-
-  const handleSubmit = async (event: React.FormEvent) => {
+  const submit = async (event: FormEvent) => {
     event.preventDefault();
-
-    if (!email || !email.includes("@") || !email.includes(".")) {
-      setErrorMessage("Please enter a valid email address");
+    const value = email.trim().toLowerCase();
+    if (!EMAIL_PATTERN.test(value)) {
+      setError("Please enter a valid email address.");
       return;
     }
-
-    setIsSubmitting(true);
-    setErrorMessage(null);
-    setSuccessMessage(null);
-
+    setSubmitting(true);
+    setError(null);
     try {
-      await authService.forgotPassword(email);
-
-      setSuccessMessage(
-        "Password reset instructions sent! Please check your email."
-      );
-      setTimeout(() => {
-        sessionStorage.setItem("resetEmail", email);
-        navigate("/forgot-password-otp");
-      }, 2000);
-    } catch (error) {
-      console.error("Error requesting password reset:", error);
-      setErrorMessage("Failed to send reset instructions. Please try again.");
+      const { resendInSeconds } = await passwordResetApi.requestCode(value);
+      passwordResetSession.start(value, resendInSeconds);
+      navigate("/forgot-password-otp");
+    } catch (err) {
+      setError(getErrorMessage(err, "Couldn't send the code. Please try again."));
     } finally {
-      setIsSubmitting(false);
+      setSubmitting(false);
     }
   };
 
   return (
-    <AuthLayout>
-      <motion.div
-        initial={{ opacity: 0, y: 12 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.35 }}
-        className="space-y-6"
-      >
-        <AuthHeader
-          icon={<KeyRound className="size-6" />}
-          title="Forgot password?"
-          description="Enter your email address and we'll send you a verification code."
-        />
-
-        {successMessage && (
-          <Alert variant="success">
-            <CheckCircle2 />
-            <div>
-              <AlertTitle>Check your inbox</AlertTitle>
-              <AlertDescription>{successMessage}</AlertDescription>
-            </div>
-          </Alert>
-        )}
-        {errorMessage && (
-          <Alert variant="destructive">
-            <AlertCircle />
-            <div>
-              <AlertTitle>Something went wrong</AlertTitle>
-              <AlertDescription>{errorMessage}</AlertDescription>
-            </div>
-          </Alert>
-        )}
-
-        <form onSubmit={handleSubmit} className="space-y-4" noValidate>
-          <FormField id="email" label="Email address" required>
-            <Input
-              id="email"
-              type="email"
-              autoComplete="email"
-              placeholder="you@company.com"
-              value={email}
-              onChange={handleEmailChange}
-              autoFocus
-              required
-              aria-invalid={Boolean(errorMessage)}
-            />
-          </FormField>
-
-          <Button
-            type="submit"
-            size="lg"
-            className="w-full"
-            loading={isSubmitting}
-          >
-            Send reset code
-          </Button>
-        </form>
-
-        <p className="text-muted-foreground text-center text-sm">
-          Remembered your password?{" "}
-          <Link
-            to="/signin"
-            className="text-primary font-medium hover:underline"
-          >
-            Back to login
-          </Link>
-        </p>
-      </motion.div>
-    </AuthLayout>
+    <AuthCard
+      icon={<KeyRound className="size-6" />}
+      title="Forgot password?"
+      description="Enter your account email and we'll send you a 6-digit code."
+    >
+      <FormAlert tone="error" title="Couldn't send the code" message={error} />
+      <form onSubmit={submit} className="space-y-4" noValidate>
+        <FormField id="email" label="Email address" required>
+          <Input
+            id="email"
+            type="email"
+            autoComplete="email"
+            placeholder="you@company.com"
+            value={email}
+            onChange={(event) => {
+              setEmail(event.target.value);
+              setError(null);
+            }}
+            autoFocus
+            aria-invalid={Boolean(error)}
+          />
+        </FormField>
+        <Button type="submit" size="lg" className="w-full" loading={submitting}>
+          Send code
+        </Button>
+      </form>
+      <p className="text-muted-foreground text-center text-sm">
+        Remembered it?{" "}
+        <Link to="/signin" className="text-primary font-medium hover:underline">
+          Back to sign in
+        </Link>
+      </p>
+    </AuthCard>
   );
 }

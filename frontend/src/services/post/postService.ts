@@ -1,580 +1,145 @@
-import {
-  Post,
-  Comment,
-  Share,
-} from "../../types/post/post.types";
-
+import type { AxiosRequestConfig } from "axios";
+import type { Post, Comment } from "../../types/post/post.types";
 import { api } from "../../utils/axiosInterceptor";
+import {
+  getConnectionId,
+  type ConnectionRecord,
+  type ConnectionRef,
+  type ConnectionStatusResult,
+  type LikeResult,
+  type PostFormData,
+  type PostUser,
+  type SavePostResult,
+  type ShareDetails,
+} from "./postService.types";
 
-interface User {
-  _id: string;
-  name: string;
-  email: string;
-  profileImage?: string;
-  profession?: string;
-  bio?: string;
-  role?: string;
-  savedPost?: string[];
-}
+export type {
+  ConnectionStatus,
+  ConnectionStatusResult,
+  ConnectionUser,
+  ConnectionRecord,
+  ShareDetails,
+} from "./postService.types";
 
-interface PostFormData {
-  mediaUrl: string;
-  mediaType: "image" | "video";
-  caption: string;
-  hashtags: string[];
-}
+// Response bodies are loosely shaped; each method narrows to its declared return type.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Body = any;
 
-interface SavePostResult {
-  saved: boolean;
-  savedPost: string[];
-}
-
-interface LikeResult {
-  liked: boolean;
-  totalLikes: number;
-}
-
-export interface ShareDetails {
-  post: Post;
-  share: Share | null;
-  totalShareCount: number;
-}
-
-
-// ============================================================
-// CONNECTION TYPES
-// ============================================================
-
-export type ConnectionStatus =
-  | "none"
-  | "pending"
-  | "accepted"
-  | "rejected";
-
-export interface ConnectionStatusResult {
-  status: ConnectionStatus;
-
-  connectionId?: string;
-
-  isRequester?: boolean;
-}
-
-export interface ConnectionUser {
-  _id: string;
-  name: string;
-  profileImage?: string;
-  profession?: string;
-}
-
-export interface ConnectionRecord {
-  _id: string;
-
-  requester: ConnectionUser;
-
-  recipient: ConnectionUser;
-
-  status: ConnectionStatus;
-
-  createdAt: string;
-
-  updatedAt: string;
-}
-
-
-// ============================================================
-// HELPER
-// ============================================================
-
-/**
- * Makes sure we always send the MongoDB connection ID
- * instead of accidentally sending the complete connection object.
- */
-const getConnectionId = (
-  connection:
-    | string
-    | ConnectionRecord
-    | { _id?: string }
-): string => {
-  if (typeof connection === "string") {
-    return connection;
-  }
-
-  if (
-    connection &&
-    typeof connection === "object" &&
-    typeof connection._id === "string"
-  ) {
-    return connection._id;
-  }
-
-  throw new Error(
-    "Invalid connection ID"
-  );
-};
-
-
-// ============================================================
-// POST SERVICE
-// ============================================================
+const get = async (url: string, config?: AxiosRequestConfig): Promise<Body> =>
+  (await api.shared.get(url, config)).data;
+const post = async (url: string, body?: unknown): Promise<Body> =>
+  (await api.shared.post(url, body)).data;
+const enc = encodeURIComponent;
 
 class PostService {
-
-  // ============================================================
-  // POSTS
-  // ============================================================
-
-  async addPost(
-    postData: PostFormData
-  ): Promise<void> {
-    await api.shared.post(
-      "/add-post",
-      postData
-    );
+  // Posts
+  async addPost(postData: PostFormData): Promise<void> {
+    await api.shared.post("/add-post", postData);
   }
-
 
   async getUsersPosts(): Promise<Post[]> {
     try {
-      const response =
-        await api.shared.get(
-          "/get-posts"
-        );
-
-      return response.data.posts || [];
+      return (await get("/get-posts")).posts || [];
     } catch (error) {
-      console.error(
-        "Error fetching user posts:",
-        error
-      );
-
+      console.error("Error fetching user posts:", error);
       return [];
     }
   }
 
-
-  async getUserById(
-    userId: string
-  ): Promise<User> {
-    const response =
-      await api.shared.get(
-        `/users/${userId}`
-      );
-
-    return response.data.user;
+  async getUserById(userId: string): Promise<PostUser> {
+    return (await get(`/users/${userId}`)).user;
   }
 
-
-  // ============================================================
-  // LIKE
-  // ============================================================
-
-  async likePost(
-    postId: string
-  ): Promise<LikeResult> {
-    const response =
-      await api.shared.post(
-        `/posts/${postId}/like`
-      );
-
-    return response.data.post;
+  async getCurrentUser(): Promise<PostUser> {
+    return (await get("/current-user")).user;
   }
 
-
-  async unLikePost(
-    postId: string
-  ): Promise<LikeResult> {
-    const response =
-      await api.shared.post(
-        `/posts/${postId}/unlike`
-      );
-
-    return response.data.post;
+  async getFeedPosts(page = 1, limit = 10): Promise<Post[]> {
+    return (await get(`/feed?page=${page}&limit=${limit}`)).posts || [];
   }
 
+  async deletePost(postId: string): Promise<void> {
+    await api.shared.delete(`/posts/${postId}`);
+  }
 
-  // ============================================================
-  // SAVE
-  // ============================================================
+  async getPostByUserId(userId: string): Promise<Post[]> {
+    return (await get(`/posts/user/${userId}`)).posts || [];
+  }
 
-  async savePost(
-    postId: string
-  ): Promise<SavePostResult> {
-    const response =
-      await api.shared.post(
-        `/posts/${postId}/save`
-      );
+  // Likes, saves, comments
+  async likePost(postId: string): Promise<LikeResult> {
+    return (await post(`/posts/${postId}/like`)).post;
+  }
 
+  async unLikePost(postId: string): Promise<LikeResult> {
+    return (await post(`/posts/${postId}/unlike`)).post;
+  }
+
+  async savePost(postId: string): Promise<SavePostResult> {
+    const data = await post(`/posts/${postId}/save`);
+    return { saved: data.saved, savedPost: data.savedPost };
+  }
+
+  async addComment(postId: string, commentText: string): Promise<Comment> {
+    return (await post(`/posts/${postId}/comment`, { commentText })).post;
+  }
+
+  async getComments(postId: string): Promise<Comment[]> {
+    return (await get(`/posts/${postId}/comments`)).comments || [];
+  }
+
+  // Shares
+  async sharePost(postId: string): Promise<{ totalShare: number }> {
+    return (await post(`/posts/${postId}/share`)).post;
+  }
+
+  async shareToUsers(postId: string, userIds: string[]): Promise<{ totalShare: number }> {
+    return (await post(`/posts/${postId}/share-to-users`, { userIds })).post;
+  }
+
+  async getShareDetails(postId: string, sharedBy?: string): Promise<ShareDetails> {
+    return get(`/posts/${postId}/share-details`, { params: sharedBy ? { sharedBy } : undefined });
+  }
+
+  // Connections
+  async sendConnectionRequest(userId: string): Promise<ConnectionRecord> {
+    return (await post("/connections/request", { userId })).data;
+  }
+
+  /** Accepts an id or a connection object; always sends only the `_id`. */
+  async respondToConnectionRequest(connection: ConnectionRef, accept: boolean): Promise<ConnectionRecord> {
+    const connectionId = getConnectionId(connection);
+    return (await post(`/connections/${enc(connectionId)}/respond`, { accept })).data;
+  }
+
+  async cancelConnectionRequest(connection: ConnectionRef): Promise<void> {
+    await api.shared.post(`/connections/${enc(getConnectionId(connection))}/cancel`);
+  }
+
+  async removeConnection(userId: string): Promise<void> {
+    await api.shared.delete(`/connections/${enc(userId)}`);
+  }
+
+  async getConnectionStatus(userId: string): Promise<ConnectionStatusResult> {
+    const data = (await get(`/connections/status/${enc(userId)}`)).data;
     return {
-      saved:
-        response.data.saved,
-
-      savedPost:
-        response.data.savedPost,
+      status: data?.status || "none",
+      connectionId: typeof data?.connectionId === "object" ? data.connectionId?._id : data?.connectionId,
+      isRequester: data?.isRequester,
     };
   }
 
-
-  // ============================================================
-  // COMMENTS
-  // ============================================================
-
-  async addComment(
-    postId: string,
-    commentText: string
-  ): Promise<Comment> {
-    const response =
-      await api.shared.post(
-        `/posts/${postId}/comment`,
-        {
-          commentText,
-        }
-      );
-
-    return response.data.post;
+  async getPendingConnectionRequests(): Promise<ConnectionRecord[]> {
+    return (await get("/connections/pending")).data || [];
   }
 
-
-  async getComments(
-    postId: string
-  ): Promise<Comment[]> {
-    const response =
-      await api.shared.get(
-        `/posts/${postId}/comments`
-      );
-
-    return response.data.comments || [];
+  async getConnections(): Promise<ConnectionRecord[]> {
+    return (await get("/connections")).data || [];
   }
 
-
-  // ============================================================
-  // CURRENT USER
-  // ============================================================
-
-  async getCurrentUser(): Promise<User> {
-    const response =
-      await api.shared.get(
-        "/current-user"
-      );
-
-    return response.data.user;
-  }
-
-
-  // ============================================================
-  // CONNECTIONS
-  // ============================================================
-
-  /**
-   * Send connection request.
-   *
-   * POST /connections/request
-   */
-  async sendConnectionRequest(
-    userId: string
-  ): Promise<ConnectionRecord> {
-
-    const response =
-      await api.shared.post(
-        "/connections/request",
-        {
-          userId,
-        }
-      );
-
-    return response.data.data;
-  }
-
-
-  /**
-   * Accept / reject connection request.
-   *
-   * POST /connections/:connectionId/respond
-   *
-   * IMPORTANT:
-   * This accepts either:
-   *
-   * respondToConnectionRequest("abc123", true)
-   *
-   * OR accidentally:
-   *
-   * respondToConnectionRequest(connectionObject, true)
-   *
-   * and always sends only the actual _id.
-   */
-  async respondToConnectionRequest(
-    connection:
-      | string
-      | ConnectionRecord
-      | { _id?: string },
-
-    accept: boolean
-  ): Promise<ConnectionRecord> {
-
-    const connectionId =
-      getConnectionId(connection);
-
-    console.log(
-      "Responding to connection:",
-      {
-        connectionId,
-        accept,
-      }
-    );
-
-    const response =
-      await api.shared.post(
-        `/connections/${encodeURIComponent(
-          connectionId
-        )}/respond`,
-        {
-          accept,
-        }
-      );
-
-    return response.data.data;
-  }
-
-
-  /**
-   * Cancel pending request.
-   *
-   * POST /connections/:connectionId/cancel
-   */
-  async cancelConnectionRequest(
-    connection:
-      | string
-      | ConnectionRecord
-      | { _id?: string }
-  ): Promise<void> {
-
-    const connectionId =
-      getConnectionId(connection);
-
-    await api.shared.post(
-      `/connections/${encodeURIComponent(
-        connectionId
-      )}/cancel`
-    );
-  }
-
-
-  /**
-   * Remove an accepted connection.
-   *
-   * DELETE /connections/:userId
-   */
-  async removeConnection(
-    userId: string
-  ): Promise<void> {
-
-    await api.shared.delete(
-      `/connections/${encodeURIComponent(
-        userId
-      )}`
-    );
-  }
-
-
-  /**
-   * Get connection status with another user.
-   *
-   * GET /connections/status/:userId
-   */
-  async getConnectionStatus(
-  userId: string
-): Promise<ConnectionStatusResult> {
-  const response = await api.shared.get(
-    `/connections/status/${encodeURIComponent(userId)}`
-  );
-
-  const data = response.data.data;
-
-  return {
-    status: data?.status || "none",
-    connectionId:
-      typeof data?.connectionId === "object"
-        ? data.connectionId?._id
-        : data?.connectionId,
-    isRequester: data?.isRequester,
-  };
-}
-
-
-  /**
-   * Get pending connection requests.
-   *
-   * GET /connections/pending
-   */
-  async getPendingConnectionRequests(): Promise<
-    ConnectionRecord[]
-  > {
-
-    const response =
-      await api.shared.get(
-        "/connections/pending"
-      );
-
-    return (
-      response.data.data || []
-    );
-  }
-
-
-  /**
-   * Get current user's accepted connections.
-   *
-   * GET /connections
-   */
-  async getConnections(): Promise<
-    ConnectionRecord[]
-  > {
-
-    const response =
-      await api.shared.get(
-        "/connections"
-      );
-
-    return (
-      response.data.data || []
-    );
-  }
-
-
-  /**
-   * Get accepted connections for another user.
-   *
-   * GET /connections/list/:userId
-   */
-  async getConnectionsForUser(
-    userId: string
-  ): Promise<ConnectionRecord[]> {
-
-    const response =
-      await api.shared.get(
-        `/connections/list/${encodeURIComponent(
-          userId
-        )}`
-      );
-
-    return (
-      response.data.data || []
-    );
-  }
-
-
-  // ============================================================
-  // SHARE
-  // ============================================================
-
-  async sharePost(
-    postId: string
-  ): Promise<{
-    totalShare: number;
-  }> {
-
-    const response =
-      await api.shared.post(
-        `/posts/${postId}/share`
-      );
-
-    return response.data.post;
-  }
-
-
-  async shareToUsers(
-    postId: string,
-    userIds: string[]
-  ): Promise<{
-    totalShare: number;
-  }> {
-
-    const response =
-      await api.shared.post(
-        `/posts/${postId}/share-to-users`,
-        {
-          userIds,
-        }
-      );
-
-    return response.data.post;
-  }
-
-
-  // ============================================================
-  // FEED
-  // ============================================================
-
-  async getFeedPosts(
-    page = 1,
-    limit = 10
-  ): Promise<Post[]> {
-
-    const response =
-      await api.shared.get(
-        `/feed?page=${page}&limit=${limit}`
-      );
-
-    return (
-      response.data.posts || []
-    );
-  }
-
-
-  // ============================================================
-  // DELETE POST
-  // ============================================================
-
-  async deletePost(
-    postId: string
-  ): Promise<void> {
-
-    await api.shared.delete(
-      `/posts/${postId}`
-    );
-  }
-
-
-  // ============================================================
-  // USER POSTS
-  // ============================================================
-
-  async getPostByUserId(
-    userId: string
-  ): Promise<Post[]> {
-
-    const response =
-      await api.shared.get(
-        `/posts/user/${userId}`
-      );
-
-    return (
-      response.data.posts || []
-    );
-  }
-
-
-  // ============================================================
-  // SHARE DETAILS
-  // ============================================================
-
-  async getShareDetails(
-    postId: string,
-    sharedBy?: string
-  ): Promise<ShareDetails> {
-
-    const response =
-      await api.shared.get(
-        `/posts/${postId}/share-details`,
-        {
-          params: sharedBy
-            ? { sharedBy }
-            : undefined,
-        }
-      );
-
-    return response.data;
+  async getConnectionsForUser(userId: string): Promise<ConnectionRecord[]> {
+    return (await get(`/connections/list/${enc(userId)}`)).data || [];
   }
 }
-
 
 export default new PostService();

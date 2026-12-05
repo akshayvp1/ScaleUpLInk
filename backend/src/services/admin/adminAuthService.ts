@@ -58,17 +58,10 @@ class AdminAuthService implements IAdminAuthService {
     }
   }
   async checkActiveStatus(id: string): Promise<boolean> {
-    try {
-      const admin = await this.adminAuthRepository.findAdminById(id);
-      if (!admin) {
-        throw new Error("Admin not found");
-      }
-      return admin.isActive;
-    } catch (error) {
-      throw error;
-    }
+    const admin = await this.adminAuthRepository.findAdminById(id);
+    if (!admin) throw new Error("Admin not found");
+    return admin.isActive;
   }
-  
 }
 
 export default AdminAuthService;

@@ -1,5 +1,5 @@
 import { injectable, inject } from "tsyringe";
-import { FilterQuery, Model, Types } from "mongoose";
+import { FilterQuery, Model } from "mongoose";
 
 import { AdminStats, IAdminManageRepository } from "./interface/IAdminManageRepository";
 import { IUser } from "../../interfaces/IUser";
@@ -7,16 +7,14 @@ import { IPost } from "../../interfaces/IPost";
 import { IStory } from "../../interfaces/IStory";
 import { EventDocument } from "../../interfaces/IEvent";
 import { Post } from "../../models/postModel";
-import { BookingsModel } from "../../models/bookingModel";
 import { SubscriptionPaymentModel } from "../../models/subscriptionPaymentModel";
 import { EVENT_STATUSES } from "../../constants/eventStatus";
 import { PageQuery } from "../../utils/pagination";
+import { buildRevenue, loadRevenue, MONTHS_OF_REVENUE } from "./stats/revenueStats";
+import { loadTopHosts } from "./stats/topHosts";
 
 /** Never send credentials or OTP state to the admin client. */
 const SAFE_USER_FIELDS = "-password -otp -otpExpiresAt";
-const MONTHS_OF_REVENUE = 6;
-
-const monthKey = (year: number, month: number) => `${year}-${String(month).padStart(2, "0")}`;
 
 @injectable()
 class AdminManageRepository implements IAdminManageRepository {
@@ -118,6 +116,7 @@ class AdminManageRepository implements IAdminManageRepository {
     return { items, total };
   }
 
+  /** Dashboard counters, revenue and top lists, all fetched in parallel. */
   async getStats(now = new Date()): Promise<AdminStats> {
     const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
     const revenueStart = new Date(now.getFullYear(), now.getMonth() - (MONTHS_OF_REVENUE - 1), 1);
@@ -134,10 +133,7 @@ class AdminManageRepository implements IAdminManageRepository {
       hiddenPosts,
       activeStories,
       eventCounts,
-      subscriptionTotals,
-      ticketTotals,
-      subscriptionMonthly,
-      ticketMonthly,
+      revenueRows,
       topHosts,
       recentUsers,
     ] = await Promise.all([
@@ -150,31 +146,11 @@ class AdminManageRepository implements IAdminManageRepository {
       this.postModel.countDocuments({}),
       this.postModel.countDocuments({ status: "hidden" }),
       this.storyModel.countDocuments({ expiresAt: { $gt: now } }),
-      this.eventModel.aggregate<{ _id: string; count: number }>([{ $group: { _id: "$eventStatus", count: { $sum: 1 } } }]),
-      SubscriptionPaymentModel.aggregate<{ total: number }>([
-        { $match: { status: "paid" } },
-        { $group: { _id: null, total: { $sum: "$amount" } } },
+      this.eventModel.aggregate<{ _id: string; count: number }>([
+        { $group: { _id: "$eventStatus", count: { $sum: 1 } } },
       ]),
-      BookingsModel.aggregate<{ total: number }>([
-        { $match: { paymentStatus: "paid" } },
-        { $group: { _id: null, total: { $sum: "$totalAmount" } } },
-      ]),
-      SubscriptionPaymentModel.aggregate<{ _id: { y: number; m: number }; total: number }>([
-        { $match: { status: "paid", createdAt: { $gte: revenueStart } } },
-        { $group: { _id: { y: { $year: "$createdAt" }, m: { $month: "$createdAt" } }, total: { $sum: "$amount" } } },
-      ]),
-      BookingsModel.aggregate<{ _id: { y: number; m: number }; total: number }>([
-        { $match: { paymentStatus: "paid", createdAt: { $gte: revenueStart } } },
-        { $group: { _id: { y: { $year: "$createdAt" }, m: { $month: "$createdAt" } }, total: { $sum: "$totalAmount" } } },
-      ]),
-      this.eventModel.aggregate<{ _id: Types.ObjectId; events: number; name: string; profileImage?: string }>([
-        { $group: { _id: "$user_id", events: { $sum: 1 } } },
-        { $sort: { events: -1 } },
-        { $limit: 5 },
-        { $lookup: { from: this.userModel.collection.name, localField: "_id", foreignField: "_id", as: "user" } },
-        { $unwind: "$user" },
-        { $project: { events: 1, name: "$user.name", profileImage: "$user.profileImage" } },
-      ]),
+      loadRevenue(revenueStart),
+      loadTopHosts(this.eventModel, this.userModel.collection.name),
       this.userModel
         .find(notAdmin)
         .select("name username email role profileImage createdAt")
@@ -183,36 +159,21 @@ class AdminManageRepository implements IAdminManageRepository {
         .lean<IUser[]>(),
     ]);
 
-    const events = Object.fromEntries(EVENT_STATUSES.map((status) => [status, 0])) as Record<string, number>;
+    const events = Object.fromEntries(EVENT_STATUSES.map((status) => [status, 0])) as Record<
+      string,
+      number
+    >;
     let eventTotal = 0;
     for (const row of eventCounts) {
       events[row._id] = row.count;
       eventTotal += row.count;
     }
 
-    const monthly: AdminStats["revenue"]["monthly"] = [];
-    for (let offset = MONTHS_OF_REVENUE - 1; offset >= 0; offset -= 1) {
-      const date = new Date(now.getFullYear(), now.getMonth() - offset, 1);
-      const key = monthKey(date.getFullYear(), date.getMonth() + 1);
-      const find = (rows: Array<{ _id: { y: number; m: number }; total: number }>) =>
-        rows.find((row) => monthKey(row._id.y, row._id.m) === key)?.total ?? 0;
-      monthly.push({ month: key, subscriptions: find(subscriptionMonthly), tickets: find(ticketMonthly) });
-    }
-
-    const subscriptionRevenue = subscriptionTotals[0]?.total ?? 0;
-    const ticketRevenue = ticketTotals[0]?.total ?? 0;
-
     return {
       users: { total, entrepreneurs, investors, blocked, premium, newThisMonth },
       content: { posts, hiddenPosts, activeStories },
       events: { ...events, total: eventTotal },
-      revenue: {
-        currency: "inr",
-        subscriptions: subscriptionRevenue,
-        tickets: ticketRevenue,
-        total: subscriptionRevenue + ticketRevenue,
-        monthly,
-      },
+      revenue: buildRevenue(now, revenueRows),
       topHosts: topHosts.map((host) => ({ ...host, _id: host._id.toString() })),
       recentUsers,
     };

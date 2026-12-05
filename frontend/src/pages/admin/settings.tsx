@@ -1,79 +1,17 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
-import { Bot, Building2, CreditCard, Loader2, Save, ToggleRight, Upload } from "lucide-react";
-import toast from "react-hot-toast";
+import { Bot, Building2, CreditCard, ToggleRight, Upload } from "lucide-react";
 
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../../components/ui/card";
-import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
 import { Label } from "../../components/ui/label";
 import { Switch } from "../../components/ui/switch";
 import { Textarea } from "../../components/ui/textarea";
 import { PageHeader } from "../../components/common/PageHeader";
 import { DataState, StatusBadge } from "../../components/admin/shared/AdminUI";
-import { platformAdminService, type AdminSettingsResponse, type PlatformSettings } from "../../services/admin/adminService";
-import { getErrorMessage } from "../../lib/apiError";
-import { emitAppEvent } from "../../lib/appEvents";
-
-type Section = keyof PlatformSettings;
-
-function SettingRow({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
-  return (
-    <div className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
-      <div className="min-w-0">
-        <p className="text-sm font-medium">{label}</p>
-        {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
-      </div>
-      <div className="shrink-0">{children}</div>
-    </div>
-  );
-}
-
-function SectionCard({ icon: Icon, title, description, children }: { icon: typeof Bot; title: string; description: string; children: ReactNode }) {
-  return (
-    <Card>
-      <CardHeader className="flex flex-row items-start gap-3 space-y-0">
-        <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-          <Icon className="size-5" />
-        </div>
-        <div>
-          <CardTitle className="text-base">{title}</CardTitle>
-          <CardDescription>{description}</CardDescription>
-        </div>
-      </CardHeader>
-      <CardContent className="divide-y divide-border pt-0">{children}</CardContent>
-    </Card>
-  );
-}
+import { SectionCard, SettingRow, UnsavedChangesBar } from "../../components/admin/settings/SettingsLayout";
+import { useSettingsDraft, type SettingsSection as Section } from "../../components/admin/settings/useSettingsDraft";
+import type { PlatformSettings } from "../../services/admin/adminService";
 
 const AdminSettings = () => {
-  const [response, setResponse] = useState<AdminSettingsResponse | null>(null);
-  const [draft, setDraft] = useState<PlatformSettings | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
-
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const result = await platformAdminService.getSettings();
-      setResponse(result);
-      setDraft(structuredClone(result.data));
-    } catch (err) {
-      setError(getErrorMessage(err, "Couldn't load settings."));
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
-
-  const dirty = useMemo(() => JSON.stringify(draft) !== JSON.stringify(response?.data), [draft, response]);
-
-  const update = <S extends Section, K extends keyof PlatformSettings[S]>(section: S, key: K, value: PlatformSettings[S][K]) =>
-    setDraft((prev) => (prev ? { ...prev, [section]: { ...prev[section], [key]: value } } : prev));
+  const { response, draft, loading, error, saving, dirty, load, update, save, discard } = useSettingsDraft();
 
   const numberInput = <S extends Section>(section: S, key: keyof PlatformSettings[S], min: number, max: number, suffix?: string) => (
     <div className="flex items-center gap-2">
@@ -96,22 +34,6 @@ const AdminSettings = () => {
       onCheckedChange={(value) => update(section, key, value as PlatformSettings[S][typeof key])}
     />
   );
-
-  const save = async () => {
-    if (!draft) return;
-    setSaving(true);
-    try {
-      const saved = await platformAdminService.updateSettings(draft);
-      setResponse((prev) => (prev ? { ...prev, data: saved } : prev));
-      setDraft(structuredClone(saved));
-      emitAppEvent("settings:changed", undefined);
-      toast.success("Settings saved");
-    } catch (err) {
-      toast.error(getErrorMessage(err, "Couldn't save settings."));
-    } finally {
-      setSaving(false);
-    }
-  };
 
   const aiMeta = response?.meta.ai;
   const aiOff = !draft?.ai.enabled;
@@ -220,19 +142,7 @@ const AdminSettings = () => {
         )}
       </DataState>
 
-      {dirty && (
-        <div className="fixed inset-x-0 bottom-16 z-40 flex justify-center px-4 md:bottom-6">
-          <Card className="flex flex-row items-center gap-3 px-4 py-3 shadow-float">
-            <span className="text-sm">You have unsaved changes</span>
-            <Button variant="ghost" size="sm" onClick={() => response && setDraft(structuredClone(response.data))} disabled={saving}>
-              Discard
-            </Button>
-            <Button size="sm" onClick={() => void save()} disabled={saving}>
-              {saving ? <Loader2 className="animate-spin" /> : <Save />} Save
-            </Button>
-          </Card>
-        </div>
-      )}
+      {dirty && <UnsavedChangesBar saving={saving} onDiscard={discard} onSave={() => void save()} />}
     </div>
   );
 };

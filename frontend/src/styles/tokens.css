@@ -1,0 +1,160 @@
+/* Colour, radius and shadow tokens for light and dark mode. */
+:root {
+
+  --background: #F8FAFC;
+
+  --foreground: #1E293B;
+
+  --card: #FFFFFF;
+
+  --card-foreground: #1E293B;
+
+  --popover: #FFFFFF;
+
+  --popover-foreground: #1E293B;
+
+  --primary: #0D9488;
+
+  --primary-foreground: #FFFFFF;
+
+  --secondary: #F1F5F9;
+
+  --secondary-foreground: #1E293B;
+
+  --muted: #F1F5F9;
+
+  --muted-foreground: #64748B;
+
+  --accent: #F1F5F9;
+
+  --accent-foreground: #1E293B;
+
+  --destructive: #DC2626;
+
+  --destructive-foreground: #FFFFFF;
+
+  --border: #E2E8F0;
+
+  --input: #E2E8F0;
+
+  --ring: #0D9488;
+
+  --success: #16A34A;
+
+  --success-foreground: #FFFFFF;
+
+  --warning: #D97706;
+
+  --warning-foreground: #FFFFFF;
+
+  --info: #2563EB;
+
+  --info-foreground: #FFFFFF;
+
+  --chart-1: oklch(0.646 0.222 41.116);
+
+  --chart-2: oklch(0.6 0.118 184.704);
+
+  --chart-3: oklch(0.398 0.07 227.392);
+
+  --chart-4: oklch(0.828 0.189 84.429);
+
+  --chart-5: oklch(0.769 0.188 70.08);
+
+  --radius: 0.75rem;
+
+  --sidebar: #142B45;
+
+  --sidebar-foreground: #E2E8F0;
+
+  --sidebar-primary: #0D9488;
+
+  --sidebar-primary-foreground: #FFFFFF;
+
+  --sidebar-accent: #1E3A5F;
+
+  --sidebar-accent-foreground: #FFFFFF;
+
+  --sidebar-border: #1E3A5F;
+
+  --sidebar-ring: #0D9488;
+}
+
+.dark {
+
+  --background: #0B1220;
+
+  --foreground: #E2E8F0;
+
+  --card: #0F172A;
+
+  --card-foreground: #E2E8F0;
+
+  --popover: #0F172A;
+
+  --popover-foreground: #E2E8F0;
+
+  --primary: #14B8A6;
+
+  --primary-foreground: #04211E;
+
+  --secondary: #1E293B;
+
+  --secondary-foreground: #E2E8F0;
+
+  --muted: #1E293B;
+
+  --muted-foreground: #94A3B8;
+
+  --accent: #1E293B;
+
+  --accent-foreground: #E2E8F0;
+
+  --destructive: #B91C1C;
+
+  --destructive-foreground: #FFFFFF;
+
+  --border: #1E293B;
+
+  --input: #1E293B;
+
+  --ring: #14B8A6;
+
+  --success: #22C55E;
+
+  --success-foreground: #04210F;
+
+  --warning: #F59E0B;
+
+  --warning-foreground: #241504;
+
+  --info: #3B82F6;
+
+  --info-foreground: #04122B;
+
+  --chart-1: oklch(0.488 0.243 264.376);
+
+  --chart-2: oklch(0.696 0.17 162.48);
+
+  --chart-3: oklch(0.769 0.188 70.08);
+
+  --chart-4: oklch(0.627 0.265 303.9);
+
+  --chart-5: oklch(0.645 0.246 16.439);
+
+  --sidebar: #0B1220;
+
+  --sidebar-foreground: #E2E8F0;
+
+  --sidebar-primary: #14B8A6;
+
+  --sidebar-primary-foreground: #04211E;
+
+  --sidebar-accent: #1E293B;
+
+  --sidebar-accent-foreground: #FFFFFF;
+
+  --sidebar-border: #1E293B;
+
+  --sidebar-ring: #14B8A6;
+}
